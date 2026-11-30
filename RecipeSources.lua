@@ -325,6 +325,13 @@ local function RememberKnown(skillID)
 		for _, id in ipairs(C_TradeSkillUI.GetAllRecipeIDs and C_TradeSkillUI.GetAllRecipeIDs() or {}) do
 			local r = C_TradeSkillUI.GetRecipeInfo(id)
 			if r and r.learned then seen(r.name, DIFF[r.relativeDifficulty]) end
+			-- the window's own group ("Stamina Food", "Soothing Drinks"...), for the food type pick list
+			if r and r.categoryID and C_TradeSkillUI.GetCategoryInfo then
+				local c = C_TradeSkillUI.GetCategoryInfo(r.categoryID)
+				local p = c and c.parentCategoryID and C_TradeSkillUI.GetCategoryInfo(c.parentCategoryID)
+				if p and p.parentCategoryID and p.name then c = p end      -- (a sub-group: use the group above it)
+				if c and c.name and c.name ~= "" then DB.cat = DB.cat or {}; DB.cat[id] = c.name; if r.name then DB.cat[r.name] = c.name end end
+			end
 		end
 	elseif active == "trade" then
 		for i = 1, (GetNumTradeSkills() or 0) do
@@ -343,6 +350,50 @@ local function IsKnown(skillID, e)
 	if IsPlayerSpell(e.id) then return true end
 	local k = CDB.known[skillID]
 	return k and k[e.name]
+end
+
+-- Cooking: what kind of food a recipe makes. WoW Forever's profession window groups them ("Stamina Food"...); those
+-- groups are remembered whenever it's open. Anything not seen there is sorted by what the food's tooltip says.
+local FOOD_GUESS = {   -- tooltip text, group (checked in order)
+	{ "spell damage", "Spell Damage Food" }, { "healing spells", "Spell Damage Food" }, { "attack power", "Attack Power Food" },
+	{ "critical strike", "Combat Prowess Food" }, { "chance to hit", "Combat Prowess Food" }, { "fishing", "Fisherman's Delights" },
+	{ "strength", "Strength Food" }, { "agility", "Agility Food" }, { "intellect", "Intellect Food" }, { "stamina", "Stamina Food" },
+}
+local tipScan
+local function TipText(item)
+	if C_TooltipInfo and C_TooltipInfo.GetItemByID then
+		local d = C_TooltipInfo.GetItemByID(item)
+		if not (d and d.lines) then return end
+		local t = {}
+		for _, l in ipairs(d.lines) do if l.leftText and not (issecretvalue and issecretvalue(l.leftText)) then t[#t + 1] = l.leftText end end
+		return table.concat(t, " ")
+	end
+	tipScan = tipScan or CreateFrame("GameTooltip", "RecipeSourcesScanTip", nil, "GameTooltipTemplate")
+	tipScan:SetOwner(UIParent, "ANCHOR_NONE"); tipScan:ClearLines(); tipScan:SetItemByID(item)
+	local t = {}
+	for i = 1, tipScan:NumLines() do local fs = _G["RecipeSourcesScanTipTextLeft" .. i]; t[#t + 1] = fs and fs:GetText() or "" end
+	tipScan:Hide()
+	return table.concat(t, " ")
+end
+local foodGuess = {}
+local function FoodType(e)
+	local c = DB.cat and (DB.cat[e.id] or DB.cat[e.name])
+	if c then return c end
+	if foodGuess[e.id] then return foodGuess[e.id] end
+	local mk = D and D.make and D.make[e.id]
+	local item = mk and mk[1]
+	if not item then return "Miscellaneous Cuisines" end
+	if not GetItemInfo(item) then return nil end              -- (not loaded yet: asked for, sorted on the next refresh)
+	local t = (TipText(item) or ""):lower()
+	if t == "" then return nil end
+	local g
+	if t:find("well fed") or t:find("increases") or t:find("improves") then
+		for _, f in ipairs(FOOD_GUESS) do if t:find(f[1], 1, true) then g = f[2]; break end end
+	end
+	if not g and t:find("mana") and not t:find("health") then g = "Soothing Drinks" end
+	g = g or "Miscellaneous Cuisines"
+	foodGuess[e.id] = g
+	return g
 end
 
 ---------------------------------------------------------------- text helpers
@@ -635,7 +686,15 @@ local function Render()
 		return
 	end
 	local status, src = DB.status, DB.src
+	local cooking = (skillID == SKILL["Cooking"])
+	local food = cooking and DB.food or nil
+	local foodCount = {}
 	local function srcOK(e)
+		if cooking then
+			local ft = FoodType(e) or "Sorting..."
+			foodCount[ft] = (foodCount[ft] or 0) + 1
+			if food and ft ~= food then return end
+		end
 		if src == "all" then return true end
 		for _, x in ipairs(e.sources) do if CAT[x.kind] == src then return true end end
 	end
@@ -713,6 +772,14 @@ local function Render()
 		if status == "unlearned" then bracketed(laterL) end
 	end
 	panel.content:SetHeight(math.max(1, i * ROW_H))
+	-- the food type pick list sits under the source buttons (Cooking only)
+	panel.foodCount = foodCount
+	panel.food:SetShown(cooking)
+	if not cooking then panel.foodMenu:Hide() end
+	panel.food:SetText("Food type: " .. (food or "All") .. "  |TInterface\\ChatFrame\\ChatFrameExpandArrow:12:12:0:0|t")
+	panel.sf:ClearAllPoints()
+	panel.sf:SetPoint("TOPLEFT", 10, cooking and -138 or -114)
+	panel.sf:SetPoint("BOTTOMRIGHT", -30, 10)
 end
 
 local STATUS = { { "unlearned", "All unlearned" }, { "now", "Learnable now" }, { "learned", "Learned" } }
@@ -772,7 +839,70 @@ local function CreatePanel()
 	of:SetScript("OnLeave", function() GameTooltip:Hide() end)
 	FilterRow(SOURCES, "src", -88, 68)
 
+	-- food type pick list (Cooking)
+	local fb = CreateFrame("Button", nil, panel, "UIPanelButtonTemplate")
+	fb:SetSize(240, 20); fb:SetPoint("TOPLEFT", 10, -112)
+	fb:SetNormalFontObject("GameFontNormalSmall"); fb:SetHighlightFontObject("GameFontHighlightSmall")
+	fb:Hide()
+	panel.food = fb
+	local menu = CreateFrame("Frame", nil, panel, "BackdropTemplate")
+	menu:SetFrameStrata("DIALOG")
+	menu:SetBackdrop({ bgFile = "Interface\\DialogFrame\\UI-DialogBox-Background-Dark",
+		edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border", tile = true, tileSize = 16, edgeSize = 16,
+		insets = { left = 4, right = 4, top = 4, bottom = 4 } })
+	menu:SetPoint("TOPLEFT", fb, "BOTTOMLEFT", 0, -2)
+	menu:SetWidth(240)
+	menu:Hide()
+	menu.btns = {}
+	panel.foodMenu = menu
+	local ORDER_F = { "Stamina Food", "Strength Food", "Agility Food", "Intellect Food", "Spell Damage Food", "Attack Power Food",
+		"Combat Prowess Food", "Fisherman's Delights", "Soothing Drinks", "Miscellaneous Cuisines" }
+	local function Pick(v)
+		DB.food = v
+		menu:Hide()
+		Render()
+	end
+	fb:SetScript("OnClick", function()
+		if menu:IsShown() then menu:Hide() return end
+		local counts, list, seenF = panel.foodCount or {}, { false }, {}
+		for _, n in ipairs(ORDER_F) do if counts[n] then list[#list + 1] = n; seenF[n] = true end end
+		local extra = {}
+		for n in pairs(counts) do if not seenF[n] then extra[#extra + 1] = n end end
+		table.sort(extra)
+		for _, n in ipairs(extra) do list[#list + 1] = n end
+		if DB.food and not counts[DB.food] then list[#list + 1] = DB.food end
+		local total = 0
+		for _, c in pairs(counts) do total = total + c end
+		for _, b in ipairs(menu.btns) do b:Hide() end
+		for k, v in ipairs(list) do
+			local b = menu.btns[k]
+			if not b then
+				b = CreateFrame("Button", nil, menu)
+				b:SetSize(228, 18); b:SetPoint("TOPLEFT", 6, -6 - (k - 1) * 18)
+				b.hl = b:CreateTexture(nil, "HIGHLIGHT"); b.hl:SetAllPoints(); b.hl:SetColorTexture(1, 1, 1, 0.12)
+				b.t = b:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall"); b.t:SetPoint("LEFT", 4, 0)
+				b.n = b:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall"); b.n:SetPoint("RIGHT", -4, 0)
+				menu.btns[k] = b
+			end
+			b.v = v or nil
+			local cur = (DB.food or false) == v
+			b.t:SetText((cur and "|cffffd100" or "") .. (v or "All food types") .. (cur and "|r" or ""))
+			b.n:SetText(tostring(v and (counts[v] or 0) or total))
+			b:SetScript("OnClick", function(self) Pick(self.v) end)
+			b:Show()
+		end
+		menu:SetHeight(12 + #list * 18)
+		menu:Show()
+	end)
+	fb:SetScript("OnEnter", function(self)
+		GameTooltip:SetOwner(self, "ANCHOR_RIGHT"); GameTooltip:AddLine("Food type")
+		GameTooltip:AddLine("Show only one kind of food. The groups are the ones in your Cooking window; the numbers count the recipes in this list (all statuses, before the source buttons).", 1, 1, 1, true)
+		GameTooltip:Show() end)
+	fb:SetScript("OnLeave", function() GameTooltip:Hide() end)
+	panel:HookScript("OnHide", function() menu:Hide() end)
+
 	local sf = CreateFrame("ScrollFrame", "RecipeSourcesScroll", panel, "UIPanelScrollFrameTemplate")
+	panel.sf = sf
 	sf:SetPoint("TOPLEFT", 10, -114)
 	sf:SetPoint("BOTTOMRIGHT", -30, 10)
 	panel.content = CreateFrame("Frame", nil, sf)
@@ -1069,5 +1199,52 @@ SlashCmdList.RECIPESOURCES = function(msg)
 		print("  /rsrc panel <x> <y> move the list (default -34 -12)")
 		if RecipeSourcesData.unconfirmed then print("  /rsrc classic       show/hide Classic recipes not confirmed on WoW Forever") end
 		print("  /rsrc rescan        rebuild the recipe list")
+	end
+end
+
+---------------------------------------------------------------- for other add-ons (Pint's BiS Journey)
+-- RecipeSourcesAPI.Where(spellID): where the recipe is learned - a list of lines ("Vendor: Meilosh - Felwood (65, 2)"),
+-- your own faction's first - and the recipe item's id. RecipeSourcesAPI.RepNeeded(itemID): "Timbermaw Hold - Honored"
+-- when the recipe item asks for a reputation (read from its tooltip; nil until the item has loaded).
+RecipeSourcesAPI = RecipeSourcesAPI or {}
+function RecipeSourcesAPI.Where(spellID)
+	local r = D and D.recipes and D.recipes[spellID]
+	if not r then return end
+	local fac, out = MyFaction(), {}
+	local e = { id = spellID, learnedAt = r[2], itemID = (r[3] > 0) and r[3] or nil, sources = {} }
+	for _, row in ipairs(r[5]) do
+		local ok, s = pcall(MakeSource, row, fac, r[3] > 0)
+		if ok and s then e.sources[#e.sources + 1] = s end
+	end
+	if PSeen then pcall(PSeen, e, fac) end
+	table.sort(e.sources, function(a, b)
+		if (a.other ~= nil) ~= (b.other ~= nil) then return b.other ~= nil end
+		return (ORDER[a.kind] or 9) < (ORDER[b.kind] or 9)
+	end)
+	for _, s in ipairs(e.sources) do
+		local ok, line = pcall(SourceLine, s)
+		if ok and line then out[#out + 1] = { kind = s.kind, text = line } end
+	end
+	return out, e.itemID
+end
+local repTip
+function RecipeSourcesAPI.RepNeeded(itemID)
+	if not itemID or not GetItemInfo(itemID) then return end
+	local lines = {}
+	if C_TooltipInfo and C_TooltipInfo.GetItemByID then
+		local d = C_TooltipInfo.GetItemByID(itemID)
+		for _, l in ipairs(d and d.lines or {}) do
+			if l.leftText and not (issecretvalue and issecretvalue(l.leftText)) then lines[#lines + 1] = l.leftText end
+		end
+	else
+		repTip = repTip or CreateFrame("GameTooltip", "RecipeSourcesRepTip", nil, "GameTooltipTemplate")
+		repTip:SetOwner(UIParent, "ANCHOR_NONE"); repTip:ClearLines(); repTip:SetItemByID(itemID)
+		for i = 1, repTip:NumLines() do local fs = _G["RecipeSourcesRepTipTextLeft" .. i]; lines[#lines + 1] = fs and fs:GetText() or "" end
+		repTip:Hide()
+	end
+	local STAND = { Neutral = 1, Friendly = 1, Honored = 1, Revered = 1, Exalted = 1 }
+	for _, t in ipairs(lines) do
+		local f, st = t:match("^Requires (.-) %- (%a+)$")
+		if f and STAND[st] then return f .. " - " .. st end
 	end
 end
