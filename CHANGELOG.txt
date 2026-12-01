@@ -1,5 +1,9 @@
 Pints Recipe Sources - Changelog
 
+v3.3.1
+- Trainers: reading a profession trainer no longer stops with "couldn't read trainer - attempt to call a nil
+  value" (where the trainer stands was looked up before that part of the add-on was ready).
+
 v3.3.0
 - Learnable Recipes: Cooking has a food type pick list under the source buttons (Stamina, Strength, Agility, Intellect,
   Spell Damage, Attack Power, Combat Prowess Food, Fisherman's Delights, Soothing Drinks, Miscellaneous Cuisines), with

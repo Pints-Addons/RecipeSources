@@ -911,6 +911,17 @@ local function CreatePanel()
 	panel:SetScript("OnShow", Render)
 end
 
+-- where you're standing (by the vendor or trainer): zone, map, x, y (0-100)
+local function HereNow()
+	local m = C_Map and C_Map.GetBestMapForUnit and C_Map.GetBestMapForUnit("player")
+	local x, y
+	if m then
+		local ok, pos = pcall(C_Map.GetPlayerMapPosition, m, "player")
+		if ok and pos then x, y = pos:GetXY() end
+	end
+	if x and issecretvalue and (issecretvalue(x) or issecretvalue(y)) then x, y = nil, nil end
+	return GetRealZoneText(), m, x and math.floor(x * 1000 + 0.5) / 10, y and math.floor(y * 1000 + 0.5) / 10
+end
 local trainerReported, trainerFiltersDone, trainerTotal = nil, nil, 0
 local PSeenDirty
 local function ScanTrainer(final)
@@ -962,17 +973,6 @@ local function ScanTrainer(final)
 	if panel and panel:IsShown() then Render() end
 end
 
--- where you're standing (by the vendor or trainer): zone, map, x, y (0-100)
-local function HereNow()
-	local m = C_Map and C_Map.GetBestMapForUnit and C_Map.GetBestMapForUnit("player")
-	local x, y
-	if m then
-		local ok, pos = pcall(C_Map.GetPlayerMapPosition, m, "player")
-		if ok and pos then x, y = pos:GetXY() end
-	end
-	if x and issecretvalue and (issecretvalue(x) or issecretvalue(y)) then x, y = nil, nil end
-	return GetRealZoneText(), m, x and math.floor(x * 1000 + 0.5) / 10, y and math.floor(y * 1000 + 0.5) / 10
-end
 local function ScanMerchant()
 	if not (GetMerchantNumItems and GetMerchantItemID) then return end
 	local instant = (C_Item and C_Item.GetItemInfoInstant) or GetItemInfoInstant
