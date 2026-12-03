@@ -1,5 +1,13 @@
 Pints Recipe Sources - Changelog
 
+v3.3.2
+- Learnable Recipes: Cooking's food type list has Healing Food - anything whose buff raises healing gets its own group
+  (WoW Forever's Cooking window files those with other foods), found by what the food's tooltip says.
+- WoW Forever Cooking: nine recipes that were missing from the lists - the six Azeroth Commerce Authority smoothies
+  (Venomous, Slimy, Mrrggl Smrrthle, Calcified, Spicy, Wicked - Kalsey Sanden / Aza'bek, for Merchant's Favor), and
+  Soaring Pamplona, Spinefin Halibut and Critter Cookie (no known source yet).
+- Learnable Recipes: a long list can always be scrolled to its end (the scroll range kept a shorter list's length).
+
 v3.3.1
 - Trainers: reading a profession trainer no longer stops with "couldn't read trainer - attempt to call a nil
   value" (where the trainer stands was looked up before that part of the add-on was ready).

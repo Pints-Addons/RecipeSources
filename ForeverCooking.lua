@@ -42,6 +42,16 @@ local ADD = {
 {1295805,200,274972,{274971,{{730,2},{12206,1},{2692,1}}},0,0,{{"x","vendor","Fimbo Greasemitz",nil,nil,0,nil},{"x","quest","A Taste of the Sea"}}},
 {1295834,185,274977,{274976,{{769,2},{2678,1}}},0,0,{{"x","quest","Paletusk Harvesting"}}},
 {1319313,225,286153,{286152,{{13890,1},{3713,1}}},0,0,{{"x","zonedrop",nil,nil,"Found: Recipe: Raw Plated Armorfish (Deadwind Pass)"}}},
+-- (December 2026: the Azeroth Commerce Authority smoothies, and three Wowhead lists without a source)
+{1249963,25,249885,{249871,{{159,1},{2678,1},{1475,1}}},0,0,{{"x","vendor","Kalsey Sanden / Aza'bek (30 Merchant's Favor)",nil,nil,0,nil}}},
+{1249964,100,249886,{249872,{{1179,1},{2678,2},{3174,1}}},0,0,{{"x","vendor","Kalsey Sanden / Aza'bek (30 Merchant's Favor)",nil,nil,0,nil}}},
+{1249965,125,249887,{249873,{{1205,1},{2692,2},{1468,1}}},0,0,{{"x","vendor","Kalsey Sanden / Aza'bek (30 Merchant's Favor)",nil,nil,0,nil}}},
+{1249966,180,249888,{249874,{{1708,1},{2692,3},{5637,1}}},0,0,{{"x","vendor","Kalsey Sanden / Aza'bek (30 Merchant's Favor)",nil,nil,0,nil}}},
+{1249967,200,249889,{249875,{{1645,1},{3713,3},{4402,1}}},0,0,{{"x","vendor","Kalsey Sanden / Aza'bek (60 Merchant's Favor)",nil,nil,0,nil}}},
+{1249968,250,249890,{249876,{{8766,1},{3713,4},{8146,1}}},0,0,{{"x","vendor","Kalsey Sanden / Aza'bek (90 Merchant's Favor)",nil,nil,0,nil}}},
+{1250143,275,250174,{250066,{{3404,3},{3713,3}}},0,0,{{"x","other",nil,nil,"Source not known yet (Wowhead has none)"}}},
+{1247741,210,0,{8957,{{8959,1}}},0,0,{{"x","other",nil,nil,"Source not known yet (Wowhead has none)"}}},
+{1270632,80,0,nil,0,0,{{"x","other",nil,nil,"Source not known yet (Wowhead has none)"}}},
 }
 for _, r in ipairs(ADD) do
 	local id, lvl, item, make, train, price, src = r[1], r[2], r[3], r[4], r[5], r[6], r[7]

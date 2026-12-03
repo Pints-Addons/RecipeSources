@@ -375,13 +375,24 @@ local function TipText(item)
 	tipScan:Hide()
 	return table.concat(t, " ")
 end
-local foodGuess = {}
+local foodGuess, healFood = {}, {}
+-- food whose buff raises healing (the game's window files it with spell damage or elsewhere): its own group
+local function HealingFood(item)
+	if healFood[item] ~= nil then return healFood[item] end
+	if not GetItemInfo(item) then return nil end
+	local t = (TipText(item) or ""):lower()
+	if t == "" then return nil end
+	-- (healing only: "damage and healing done by spells" is spell damage food)
+	healFood[item] = (t:find("healing", 1, true) and not t:find("damage", 1, true) and (t:find("increases", 1, true) or t:find("improves", 1, true) or t:find("well fed", 1, true))) and true or false
+	return healFood[item]
+end
 local function FoodType(e)
+	local mk = D and D.make and D.make[e.id]
+	local item = mk and mk[1]
+	if item and HealingFood(item) then return "Healing Food" end
 	local c = DB.cat and (DB.cat[e.id] or DB.cat[e.name])
 	if c then return c end
 	if foodGuess[e.id] then return foodGuess[e.id] end
-	local mk = D and D.make and D.make[e.id]
-	local item = mk and mk[1]
 	if not item then return "Miscellaneous Cuisines" end
 	if not GetItemInfo(item) then return nil end              -- (not loaded yet: asked for, sorted on the next refresh)
 	local t = (TipText(item) or ""):lower()
@@ -772,6 +783,15 @@ local function Render()
 		if status == "unlearned" then bracketed(laterL) end
 	end
 	panel.content:SetHeight(math.max(1, i * ROW_H))
+	-- (the scroll range is worked out again for the new length - it kept the old, shorter list's, so the bottom of a
+	-- longer list couldn't be scrolled to - and a scroll past the new end comes back)
+	local sf = panel.sf
+	if sf then
+		if sf.UpdateScrollChildRect then sf:UpdateScrollChildRect() end
+		local maxV = math.max(0, i * ROW_H - (sf:GetHeight() or 0))
+		if (sf:GetVerticalScroll() or 0) > maxV then sf:SetVerticalScroll(maxV) end
+		if sf.ScrollBar and sf.ScrollBar.SetMinMaxValues then sf.ScrollBar:SetMinMaxValues(0, maxV) end
+	end
 	-- the food type pick list sits under the source buttons (Cooking only)
 	panel.foodCount = foodCount
 	panel.food:SetShown(cooking)
@@ -855,7 +875,7 @@ local function CreatePanel()
 	menu:Hide()
 	menu.btns = {}
 	panel.foodMenu = menu
-	local ORDER_F = { "Stamina Food", "Strength Food", "Agility Food", "Intellect Food", "Spell Damage Food", "Attack Power Food",
+	local ORDER_F = { "Stamina Food", "Strength Food", "Agility Food", "Intellect Food", "Spell Damage Food", "Healing Food", "Attack Power Food",
 		"Combat Prowess Food", "Fisherman's Delights", "Soothing Drinks", "Miscellaneous Cuisines" }
 	local function Pick(v)
 		DB.food = v
