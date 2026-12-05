@@ -1,5 +1,23 @@
 Pints Recipe Sources - Changelog
 
+v3.3.4
+- The Profession Book (minimap button, /pbook or /rsrc book): every recipe of every profession in one book, by skill
+  level. Each recipe's page has what it makes and its reagents, every place to get it (trainer, vendor, drop with the
+  mob and chance, quest, world drop), click a place for a map arrow to it, which of your characters already know it,
+  could learn it or are still too low, and the recipe's auction price (latest scan and 3-day, 7-day and all-time
+  averages, with Pint's Auctions). Filter by source (drops, vendors, trainers, quests) or by who knows it, search by
+  name, and tick "On my farm list" - the Farm list gathers the recipes you want from every profession, grouped by zone.
+  Enchants and crafted gear on any spec's best-in-slot lists (Pint's Alts) are shaded: green - #1 on an endgame list,
+  yellow - on an endgame list but not #1, pink - only on lower-level (leveling) lists. "Show: On a BiS list" lists only
+  those, and each one's page lists the specs, slots, ranks and level brackets that use it.
+  "BiS shopping lists" (also made each time you open the auction house, or /pbook shop) puts two lists on Pint's
+  Auctions' Shopping tab: "BiS recipes" - endgame BiS enchant and crafted-gear recipes this character hasn't learned -
+  and "BiS gear (name)" - the character's BiS gear for its spec it doesn't have. Only things seen on the auction house.
+  A recipe that needs a reputation says which and how far ("Requires reputation: Argent Dawn - Honored").
+- WoW Forever: a recipe learned from a trainer while you'd just been crafting (Runecloth Bandage from Doctor Gregory
+  Victor) is no longer taken for a discovery - trainer recipes never count, the discovery has to land within seconds of
+  a craft, and the wrong entries already saved are removed.
+
 v3.3.3
 - WoW Forever: recipes whose spell the game has no name for until you learn it (Sage's Tea and the other new teas) show
   under their real name - from the recipe item or what it makes - instead of "Recipe 1249962", so they turn up when

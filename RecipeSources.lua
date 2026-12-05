@@ -1100,11 +1100,43 @@ end
 -- crafting (and not at a trainer or from a recipe item), it's written down - what you were crafting and your skill -
 -- for every character on the account, and shown under "Discover while crafting".
 local lastCraft, lastDisc, lastDiscT
+-- a recipe a trainer teaches (by its spell, or its name) is never a discovery
+local trainerNames
+local function TrainerTaught(recipeID, rname)
+	local r = recipeID and D.recipes[recipeID]
+	if r then for _, row in ipairs(r[5] or {}) do if row[1] == "t" then return true end end end
+	if rname then
+		if not trainerNames then
+			trainerNames = {}
+			for id, rr in pairs(D.recipes) do
+				for _, row in ipairs(rr[5] or {}) do
+					if row[1] == "t" then local n = SpellName(id); if n then trainerNames[n] = true end; break end
+				end
+			end
+		end
+		return trainerNames[rname] or false
+	end
+	return false
+end
+do
+	local mf, last = CreateFrame("Frame"), nil
+	mf:RegisterEvent("PLAYER_MONEY"); mf:RegisterEvent("PLAYER_ENTERING_WORLD")
+	mf:SetScript("OnEvent", function() local m = GetMoney(); if last and m < last then ev.paidAt = GetTime() end; last = m end)
+end
+local function TrainerUp()
+	if ev.trainerOpen then return true end
+	if ev.trainerClosed and GetTime() - ev.trainerClosed < 5 then return true end    -- (the learning can land just after it shuts)
+	if ClassTrainerFrame and ClassTrainerFrame.IsShown and ClassTrainerFrame:IsShown() then return true end
+	if ev.paidAt and GetTime() - ev.paidAt < 3 then return true end                    -- (gold just went: you paid a trainer)
+	return false
+end
 local function Discovered(recipeID, rname)
-	if not (MODERN and DB) or ev.trainerOpen then return end
-	if not lastCraft or GetTime() - lastCraft.t > 20 then return end
+	if not (MODERN and DB) or TrainerUp() then return end
+	-- (a discovery lands as the craft finishes: within a few seconds of the last one, not 20)
+	if not lastCraft or GetTime() - lastCraft.t > 6 then return end
 	if not rname and recipeID then local r = C_TradeSkillUI.GetRecipeInfo(recipeID); rname = (r and r.name) or SpellName(recipeID) end
 	if not rname or rname == lastCraft.name then return end
+	if TrainerTaught(recipeID, rname) then return end
 	DB.disc = DB.disc or {}
 	if lastDisc == rname and GetTime() - (lastDiscT or 0) < 3 then
 		if recipeID and DB.disc[rname] and not DB.disc[rname].id then DB.disc[rname].id = recipeID end
@@ -1170,6 +1202,11 @@ ev:SetScript("OnEvent", function(_, event, arg1)
 		DB.vendCost = DB.vendCost or {}
 		DB.obs = DB.obs or {}
 		if DB.open == nil then DB.open = true end
+		-- (a recipe trained while crafting was once taken for a discovery - Runecloth Bandage from Doctor Gregory Victor:
+		-- discoveries of trainer recipes are dropped)
+		C_Timer.After(2, function()
+			for n, d in pairs(DB.disc or {}) do if TrainerTaught(d.id, n) then DB.disc[n] = nil end end
+		end)
 		CDB.known = CDB.known or {}
 	elseif event == "TRAINER_SHOW" then
 		trainerReported, trainerFiltersDone, trainerTotal = nil, nil, 0
@@ -1186,7 +1223,7 @@ ev:SetScript("OnEvent", function(_, event, arg1)
 		end
 	elseif event == "TRAINER_CLOSED" then
 		trainerReported = nil
-		ev.trainerOpen = nil
+		ev.trainerOpen = nil; ev.trainerClosed = GetTime()
 	elseif event == "TRADE_SKILL_CLOSE" or event == "CRAFT_CLOSE" then
 		if panel and ((event == "TRADE_SKILL_CLOSE" and active == "trade") or (event == "CRAFT_CLOSE" and active == "craft")) then panel:Hide() end
 	elseif event == "MERCHANT_SHOW" then
@@ -1229,6 +1266,8 @@ SlashCmdList.RECIPESOURCES = function(msg)
 		wipe(cache)
 		print("|cff66ccffRecipe Sources|r: " .. (RecipeSourcesDB.showUnconfirmed and "showing" or "hiding") .. " Classic recipes not confirmed on WoW Forever.")
 		if panel and panel:IsShown() then Render() end
+	elseif cmd == "book" then
+		if RecipeSourcesAPI.ToggleBook then RecipeSourcesAPI.ToggleBook() end
 	elseif cmd == "rescan" then
 		wipe(cache)
 		print("Recipe Sources: cache cleared")
@@ -1239,6 +1278,7 @@ SlashCmdList.RECIPESOURCES = function(msg)
 		print("  /rsrc panel <x> <y> move the list (default -34 -12)")
 		if RecipeSourcesData.unconfirmed then print("  /rsrc classic       show/hide Classic recipes not confirmed on WoW Forever") end
 		print("  /rsrc rescan        rebuild the recipe list")
+		print("  /rsrc book (or /pbook)  the Profession Book - every recipe, where it comes from, who knows it")
 	end
 end
 
@@ -1288,3 +1328,89 @@ function RecipeSourcesAPI.RepNeeded(itemID)
 		if f and STAND[st] then return f .. " - " .. st end
 	end
 end
+
+---------------------------------------------------------------- for the Profession Book (Book.lua)
+-- RecipeSourcesAPI.BookEntries(skillID): every recipe of a profession (all specialisations), each with its sources -
+-- { id, name, learnedAt, itemID, spec, made, reagents, sources = { {kind, cat, text, zone, map, x, y, chance, limited}, ... } }
+local npcByName
+local function NPCByName(name)
+	if not npcByName then
+		npcByName = {}
+		for id, n in pairs(D.npc or {}) do if n[1] and not npcByName[n[1]] then npcByName[n[1]] = id end end
+	end
+	return name and npcByName[name]
+end
+local bookCache = {}
+function RecipeSourcesAPI.BookEntries(skillID)
+	if bookCache[skillID] then return bookCache[skillID] end
+	if not (D and D.recipes) then return {} end
+	local fac, out = MyFaction(), {}
+	for id, r in pairs(D.recipes) do
+		if r[1] == skillID then
+			local e = { id = id, learnedAt = r[2], itemID = (r[3] > 0) and r[3] or nil, spec = (r[4] or 0) ~= 0 and r[4] or nil, sources = {} }
+			for _, row in ipairs(r[5] or {}) do
+				local ok, s = pcall(MakeSource, row, fac, r[3] > 0)
+				if ok and s then e.sources[#e.sources + 1] = s end
+			end
+			e.name = SpellName(id) or RecipeNameFromItems(id, e.itemID) or ("Recipe " .. id)
+			if PSeen then pcall(PSeen, e, fac) end
+			table.sort(e.sources, function(a, b)
+				if (a.other ~= nil) ~= (b.other ~= nil) then return b.other ~= nil end
+				if (ORDER[a.kind] or 9) ~= (ORDER[b.kind] or 9) then return (ORDER[a.kind] or 9) < (ORDER[b.kind] or 9) end
+				return (a.chance or 0) > (b.chance or 0)
+			end)
+			for _, s in ipairs(e.sources) do
+				s.cat = CAT[s.kind] or "other"
+				local ok, line = pcall(SourceLine, s)
+				s.line = ok and line or KINDNAME[s.kind] or "?"
+				-- a drop named only in text ("Drop: Deadwind Ogre Mage (Deadwind Pass)"): where that mob stands, when the data knows it
+				if not s.map and s.text then
+					local who = s.text:match("^Drop: ([^%(,+]+)")
+					who = who and who:gsub("%s+$", "")
+					local nid = NPCByName(who)
+					if nid then NPCPlace(nid, s) end
+				end
+				if s.kind == "world" then local _, _, names = WorldInfo(s); s.zones = names end
+			end
+			local mk = D.make and D.make[id]
+			if mk then e.made, e.reagents = mk[1], mk[2] end
+			local rank = { [50] = "Journeyman", [125] = "Expert", [200] = "Artisan" }
+			if not e.itemID and rank[e.learnedAt] and (e.name:find("ing$") and not e.name:find(" ") or e.name == "First Aid") then
+				e.name = rank[e.learnedAt] .. " " .. e.name; e.rankUp = true
+			end
+			out[#out + 1] = e
+		end
+	end
+	table.sort(out, function(a, b) if a.learnedAt ~= b.learnedAt then return a.learnedAt < b.learnedAt end return a.name < b.name end)
+	bookCache[skillID] = out
+	return out
+end
+-- this character knows it (its spellbook, or the profession window seen with it)
+-- a profession rank (Journeyman, Expert, Artisan) is behind you once your skill cap is past it - the skill window says
+-- so, Pint's Professions notes it, or you're already past the old cap
+local RANK_CAP = { [50] = 150, [125] = 225, [200] = 300 }
+function RecipeSourcesAPI.RankKnown(skillID, e, rank, max)
+	local cap = RANK_CAP[e.learnedAt]
+	if not (e.rankUp and cap) then return nil end
+	return (max and max >= cap) or (rank and rank > cap - 75) or false
+end
+local function MySkill(skillID)
+	local c = PintsProfessionsCharDB and PintsProfessionsCharDB.skill and PintsProfessionsCharDB.skill[skillID]
+	if type(c) == "table" then return c[1], c[2] end
+	if GetNumSkillLines and GetSkillLineInfo then
+		local want = ({ [171] = "Alchemy", [164] = "Blacksmithing", [333] = "Enchanting", [202] = "Engineering", [165] = "Leatherworking",
+			[197] = "Tailoring", [185] = "Cooking", [129] = "First Aid", [186] = "Mining" })[skillID]
+		for i = 1, GetNumSkillLines() do
+			local name, _, _, rank, _, _, max = GetSkillLineInfo(i)
+			if name == want then return rank, max end
+		end
+	end
+end
+function RecipeSourcesAPI.KnownHere(skillID, e)
+	if e.rankUp then local r, m = MySkill(skillID); local k = RecipeSourcesAPI.RankKnown(skillID, e, r, m); if k ~= nil then return k end end
+	if IsPlayerSpell and IsPlayerSpell(e.id) then return true end
+	local k = CDB and CDB.known and CDB.known[skillID]
+	return k and k[e.name] and true or false
+end
+function RecipeSourcesAPI.DB() return DB end
+function RecipeSourcesAPI.ClearBook() wipe(bookCache) end
