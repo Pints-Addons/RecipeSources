@@ -50,6 +50,26 @@ local function SpellName(id)
 	if C_Spell and C_Spell.GetSpellName then return C_Spell.GetSpellName(id) end
 	return (GetSpellInfo(id))
 end
+-- WoW Forever's own recipes can teach a spell the game client has no name for until you've learned it: then the name
+-- comes from the recipe item ("Recipe: Sage's Tea" -> "Sage's Tea"), or from what it makes
+local GII = (C_Item and C_Item.GetItemInfo) or GetItemInfo
+local function RecipeNameFromItems(id, item)
+	if item then
+		local n = GII(item)
+		if n and not (issecretvalue and issecretvalue(n)) then
+			local short = n:match("^[^:]+:%s*(.+)$")
+			return short or n
+		end
+		if C_Item and C_Item.RequestLoadItemDataByID then pcall(C_Item.RequestLoadItemDataByID, item) end
+	end
+	local mk = RecipeSourcesData and RecipeSourcesData.make and RecipeSourcesData.make[id]
+	local made = mk and mk[1]
+	if made and made > 0 then
+		local n = GII(made)
+		if n and not (issecretvalue and issecretvalue(n)) then return n end
+		if C_Item and C_Item.RequestLoadItemDataByID then pcall(C_Item.RequestLoadItemDataByID, made) end
+	end
+end
 
 local function MapName(mapID)
 	local info = mapID and C_Map.GetMapInfo(mapID)
@@ -260,7 +280,7 @@ local function Scan(skillID, done)
 				local nt, first = 0, nil
 				for _, s2 in ipairs(e.sources) do if s2.kind == "trainer" then nt = nt + 1; first = first or s2 end end
 				if first then first.more = nt - 1 end
-				e.name = SpellName(id) or ("Recipe " .. id)
+				e.name = SpellName(id) or RecipeNameFromItems(id, e.itemID) or ("Recipe " .. id)
 				-- profession rank-ups share the profession's own name ("Engineering"); show which rank it is
 				local RANKS = { [50] = "Journeyman", [125] = "Expert", [200] = "Artisan" }
 				if not e.itemID and RANKS[e.learnedAt] and not e.name:find(" ") and e.name:find("ing$") or (not e.itemID and RANKS[e.learnedAt] and (e.name == "First Aid")) then

@@ -1,5 +1,10 @@
 Pints Recipe Sources - Changelog
 
+v3.3.3
+- WoW Forever: recipes whose spell the game has no name for until you learn it (Sage's Tea and the other new teas) show
+  under their real name - from the recipe item or what it makes - instead of "Recipe 1249962", so they turn up when
+  you look or search for them.
+
 v3.3.2
 - Learnable Recipes: Cooking's food type list has Healing Food - anything whose buff raises healing gets its own group
   (WoW Forever's Cooking window files those with other foods), found by what the food's tooltip says.
