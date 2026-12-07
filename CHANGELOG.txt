@@ -1,5 +1,8 @@
 Pints Recipe Sources - Changelog
 
+v3.3.6
+- Profession Book: a new Show filter, Endgame BiS - only recipes on an endgame BiS list (green and yellow tags).
+
 v3.3.5
 - WoW Forever: Enchant Bracer - Lesser Agility and Lesser Healing Power - the quest that gives them (Mysterious
   Mysticism, from Halea in Desolace - a choice of reward) now says where, and the two centaur quartermasters in Desolace

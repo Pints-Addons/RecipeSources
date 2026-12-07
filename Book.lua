@@ -11,7 +11,7 @@ local PROFS = { { 171, "Alchemy" }, { 164, "Blacksmithing" }, { 333, "Enchanting
 	{ 197, "Tailoring" }, { 185, "Cooking" }, { 129, "First Aid" }, { 186, "Mining" } }
 local PNAME = {}; for _, p in ipairs(PROFS) do PNAME[p[1]] = p[2] end
 local CATS = { { "all", "All" }, { "drop", "Drops" }, { "vendor", "Vendors" }, { "trainer", "Trainers" }, { "other", "Quest / other" } }
-local SHOWS = { { "all", "Everything" }, { "nobody", "Nobody knows" }, { "here", "Not on this character" }, { "bis", "On a BiS list" } }
+local SHOWS = { { "all", "Everything" }, { "nobody", "Nobody knows" }, { "here", "Not on this character" }, { "bis", "On a BiS list" }, { "bisend", "Endgame BiS" } }
 local INK, INK2, HEAD = { 0.20, 0.12, 0.05 }, { 0.38, 0.27, 0.15 }, { 0.45, 0.10, 0.05 }
 local CATCOL = { drop = "|cffa33a1a", vendor = "|cff1a5aa3", trainer = "|cff2a7a2a", other = "|cff7a4a8a" }
 local CATTAG = { drop = "Drop", vendor = "Vendor", trainer = "Trainer", other = "Other" }
@@ -221,6 +221,7 @@ local function Build()
 		for _, e in ipairs(API.BookEntries(st.prof)) do
 			local ok = (not q or e.name:lower():find(q, 1, true))
 			if ok and st.show == "bis" then ok = #BisFor(e) > 0
+			elseif ok and st.show == "bisend" then local l = BisLevel(BisFor(e)); ok = l == "green" or l == "yellow"
 			elseif ok and st.show == "nobody" then ok = #Who(st.prof, e).knows == 0
 			elseif ok and st.show == "here" then ok = not API.KnownHere(st.prof, e) end
 			if ok and st.hideKnown and API.KnownHere(st.prof, e) then ok = false end
@@ -294,6 +295,7 @@ local function Build()
 			for _, e in ipairs(API.BookEntries(st.prof)) do
 				local ok = HasCat(e, st.cat) and (not q or e.name:lower():find(q, 1, true))
 				if ok and st.show == "bis" then ok = #BisFor(e) > 0
+			elseif ok and st.show == "bisend" then local l = BisLevel(BisFor(e)); ok = l == "green" or l == "yellow"
 				elseif ok and st.show == "nobody" then ok = #Who(st.prof, e).knows == 0
 				elseif ok and st.show == "here" then ok = not API.KnownHere(st.prof, e) end
 				if ok and st.hideKnown and API.KnownHere(st.prof, e) then ok = false end
@@ -321,6 +323,7 @@ local function Build()
 	for _, e in ipairs(API.BookEntries(st.prof)) do
 		local ok = HasCat(e, st.cat) and (not q or e.name:lower():find(q, 1, true))
 		if ok and st.show == "bis" then ok = #BisFor(e) > 0
+			elseif ok and st.show == "bisend" then local l = BisLevel(BisFor(e)); ok = l == "green" or l == "yellow"
 		elseif ok and st.show ~= "all" then
 			local w = Who(st.prof, e)
 			if st.show == "nobody" and #w.knows > 0 then ok = false end
