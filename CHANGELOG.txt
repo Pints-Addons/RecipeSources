@@ -1,5 +1,41 @@
 Pints Recipe Sources - Changelog
 
+v3.3.5
+- WoW Forever: Enchant Bracer - Lesser Agility and Lesser Healing Power - the quest that gives them (Mysterious
+  Mysticism, from Halea in Desolace - a choice of reward) now says where, and the two centaur quartermasters in Desolace
+  that sell them are listed (Molkar of the Gelkis for 15 Carved Centaur Totems, Gorhak of the Magram for 60).
+- Profession Book tabs along the bottom: All recipes (by skill), By zone - where to farm or buy them, Vendors, and the
+  Farm list by zone.
+- Drops say where the mob stands: zone and map coordinates ("Drop: Dark Strand Cultist - Ashenvale (x, y)"), with a
+  map arrow - including WoW Forever's drops that only named the mob.
+- The By zone and Farm list pages show each recipe's reputation requirement under it. A vendor who won't trade below a
+  standing says so, and where the same recipe needs no reputation: "Lokhtos Darkbargainer only trades from Thorium
+  Brotherhood - Friendly. No reputation needed from Kania (Silithus)." (Meilosh: Timbermaw Hold Friendly.)
+- The Vendors tab is in three parts: Reputation (a faction's recipes under the standing each needs - Friendly,
+  Honored, Revered, Exalted), Vendors with limited recipes (the limited-supply ones first, then what they always have)
+  and Vendors - always in stock. Limited-supply recipes keep track of what the vendor had when you last opened it, and
+  once you've seen one sell out and come back, roughly how long it takes to restock and when it'll be back - shown on
+  the recipe's page too.
+- A reputation's page opens with this character's standing: the faction's token, a reputation bar in its standing
+  color, how far to the next standing, and Friendly / Honored / Revered / Exalted lit once reached. Each standing's
+  heading says "you're there" or how much reputation is still to go.
+- "Known: shown / hidden" button next to Show: hides the recipes this character already knows, on every tab and with
+  any Show filter (On a BiS list and not known, say).
+- WoW Forever: recipe drops checked against Wowhead's WoW Forever pages (368 recipes). Where Wowhead has seen a recipe
+  drop on Forever, its Classic drop list is replaced by the mobs it really drops from there, with their chances (Pusillin
+  83%, Mekgineer Thermaplugg...); recipes that drop from hundreds of mobs show as world drops. Recipes Wowhead hasn't
+  recorded on Forever yet keep their Classic drops.
+- WoW Forever: no raids are open yet, so raid drops (Molten Core, Onyxia, Blackwing Lair, Zul'Gurub, Ahn'Qiraj,
+  Naxxramas) come off the recipes, and the 21 recipes that only came from a raid (Enchant Weapon - Spell Power and
+  Healing Power, the Ahn'Qiraj glove and cloak formulas and others) are hidden until they're confirmed there.
+  /rsrc classic still shows them.
+- BiS shopping lists: a third list, "BiS recipes I can learn (name)" - only the BiS recipes this character has the
+  profession and the skill to learn now.
+- BiS shopping lists: a recipe or piece of gear whose name the game hadn't sent yet was left out of the list - the
+  lists are now made again a moment later, once the names are in.
+- Pint's BiS Journey: clicking an enchant opens the Profession Book at its recipe - where to get it, its reputation,
+  whether it's in stock, and who can learn it.
+
 v3.3.4
 - The Profession Book (minimap button, /pbook or /rsrc book): every recipe of every profession in one book, by skill
   level. Each recipe's page has what it makes and its reagents, every place to get it (trainer, vendor, drop with the

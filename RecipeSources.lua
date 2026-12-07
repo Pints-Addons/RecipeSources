@@ -482,7 +482,7 @@ local function SourceLine(s)
 	if s.kind == "drop" then
 		local m = NPCName(s.mobs[1])
 		if s.chance and s.chance > 0 then m = m .. string.format(" (%s%%)", s.chance >= 1 and string.format("%.0f", s.chance) or string.format("%.2g", s.chance)) end
-		return "Drop: " .. m .. (s.zone and (" - " .. s.zone) or "")
+		return "Drop: " .. m .. (s.zone and (" - " .. Loc(s)) or "")
 	end
 	if s.kind == "quest" then return tag .. "Quest: " .. s.name .. (s.zone and (" - " .. s.zone) or "") end
 	if s.kind == "object" then return "Container: " .. s.name .. (s.zone and (" - " .. s.zone) or "") end
@@ -1030,6 +1030,23 @@ local function ScanMerchant()
 					DB.seenVend = DB.seenVend or {}
 					DB.seenVend[id] = DB.seenVend[id] or {}
 					DB.seenVend[id][npc] = { zone = zone, map = m, x = x, y = y, limited = (type(avail) == "number" and avail >= 0) or nil, fac = MyFaction() }
+					-- limited stock: how many it had, and when it came back after selling out (the restock time, an upper bound)
+					if type(avail) == "number" and avail >= 0 then
+						DB.stock = DB.stock or {}
+						DB.stock[npc] = DB.stock[npc] or {}
+						local s = DB.stock[npc][id] or {}
+						local now = time()
+						if avail == 0 then
+							if not (s.n == 0 and s.zeroT) then s.zeroT = now end
+						elseif s.zeroT then
+							local gap = now - s.zeroT
+							if not s.rs or gap < s.rs then s.rs = gap end
+							s.zeroT = nil
+						end
+						s.n, s.t = avail, now
+						if not s.max or avail > s.max then s.max = avail end
+						DB.stock[npc][id] = s
+					end
 					wipe(cache)
 				end
 			end
@@ -1368,7 +1385,19 @@ function RecipeSourcesAPI.BookEntries(skillID)
 					local who = s.text:match("^Drop: ([^%(,+]+)")
 					who = who and who:gsub("%s+$", "")
 					local nid = NPCByName(who)
-					if nid then NPCPlace(nid, s) end
+					if nid then
+						NPCPlace(nid, s)
+						-- say where: "(Ashenvale)" becomes "(Ashenvale 31, 22)"; with no zone in the text, add " - Zone (x, y)"
+						if s.zone then
+							local lt = s.line
+							local i, j = lt:find("(" .. s.zone .. ")", 1, true)
+							if s.x and i then
+								s.line = lt:sub(1, j - 1) .. string.format(" %.0f, %.0f", s.x, s.y) .. lt:sub(j)
+							elseif not i then
+								s.line = lt .. " - " .. Loc(s)
+							end
+						end
+					end
 				end
 				if s.kind == "world" then local _, _, names = WorldInfo(s); s.zones = names end
 			end
@@ -1406,6 +1435,17 @@ local function MySkill(skillID)
 		end
 	end
 end
+-- this character's rank and cap in a profession (nil: doesn't have it)
+function RecipeSourcesAPI.MySkill(skillID)
+	local r, m = MySkill(skillID)
+	if not r and GetProfessions and GetProfessionInfo then
+		for _, i in pairs({ GetProfessions() }) do
+			local ok, _, _, rank, max, _, _, line = pcall(GetProfessionInfo, i)
+			if ok and line == skillID then return rank, max end
+		end
+	end
+	return r, m
+end
 function RecipeSourcesAPI.KnownHere(skillID, e)
 	if e.rankUp then local r, m = MySkill(skillID); local k = RecipeSourcesAPI.RankKnown(skillID, e, r, m); if k ~= nil then return k end end
 	if IsPlayerSpell and IsPlayerSpell(e.id) then return true end
@@ -1413,4 +1453,9 @@ function RecipeSourcesAPI.KnownHere(skillID, e)
 	return k and k[e.name] and true or false
 end
 function RecipeSourcesAPI.DB() return DB end
+-- what a limited-supply vendor had last time you looked: { n = count, t = when, max, zeroT = sold out since, rs = restock seconds (at most) }
+function RecipeSourcesAPI.Stock(npcName, itemID)
+	local v = npcName and DB and DB.stock and DB.stock[npcName]
+	return v and v[itemID]
+end
 function RecipeSourcesAPI.ClearBook() wipe(bookCache) end

@@ -16,7 +16,8 @@ local INK, INK2, HEAD = { 0.20, 0.12, 0.05 }, { 0.38, 0.27, 0.15 }, { 0.45, 0.10
 local CATCOL = { drop = "|cffa33a1a", vendor = "|cff1a5aa3", trainer = "|cff2a7a2a", other = "|cff7a4a8a" }
 local CATTAG = { drop = "Drop", vendor = "Vendor", trainer = "Trainer", other = "Other" }
 
-local W, H, LIST_W, ROW_H = 1000, 640, 440, 18
+local W, H, LIST_W, ROW_H = 1000, 670, 440, 18
+local PAGE_H = H - 134          -- (the pages; the tabs run along the bottom under them)
 local book, rows, detail = nil, {}, nil
 local state            -- RecipeSourcesDB.book
 local list = {}        -- the rows shown on the left page
@@ -194,33 +195,126 @@ local function HasCat(e, cat)
 	if cat == "all" then return true end
 	for _, s in ipairs(e.sources) do if s.cat == cat then return true end end
 end
+-- the zones a recipe can be had in (drops, vendors, quests - not trainers; a world drop under "World drop")
+local function ZonesOf(e)
+	local out, seen = {}, {}
+	local function add(z) if z and not seen[z] then seen[z] = true; out[#out + 1] = z end end
+	for _, s in ipairs(e.sources) do
+		if not s.other then
+			if s.cat == "trainer" then add("Trainers (cities)")
+			elseif s.kind == "world" then add("World drop" .. (s.zones and s.zones[1] and (" (" .. s.zones[1] .. ")") or ""))
+			else add(s.zone or (s.text and s.text:match("%(([^%(%)]+)%)%s*$")) or nil) end
+		end
+	end
+	if #out == 0 then add("Anywhere / not known") end
+	return out
+end
 local function Build()
 	local st = S()
 	wipe(list)
 	local q = book.search:GetText()
 	q = (q and q ~= "") and q:lower() or nil
-	if st.view == "farm" then
-		-- the farm list: every marked recipe, any profession, under the zone where it drops or is sold
-		local byZone, zones = {}, {}
-		for _, p in ipairs(PROFS) do
-			for _, e in ipairs(API.BookEntries(p[1])) do
-				if st.farm[e.id] and (not q or e.name:lower():find(q, 1, true)) then
-					local z
-					for _, s in ipairs(e.sources) do if not s.other and s.zone and s.cat ~= "trainer" then z = s.zone; break end end
-					if not z then for _, s in ipairs(e.sources) do if s.zones and s.zones[1] then z = "World drop (" .. s.zones[1] .. ")"; break end end end
-					z = z or "Anywhere"
-					if not byZone[z] then byZone[z] = {}; zones[#zones + 1] = z end
-					byZone[z][#byZone[z] + 1] = { e = e, skill = p[1] }
+	if st.view == "vendor" then
+		-- vendors: recipes a reputation buys, by faction (the standing each asks for), then the other vendors one by one
+		local byG, groups, isRep, kind = {}, {}, {}, {}
+		local function put(g, it) if not byG[g] then byG[g] = {}; groups[#groups + 1] = g end; byG[g][#byG[g] + 1] = it end
+		for _, e in ipairs(API.BookEntries(st.prof)) do
+			local ok = (not q or e.name:lower():find(q, 1, true))
+			if ok and st.show == "bis" then ok = #BisFor(e) > 0
+			elseif ok and st.show == "nobody" then ok = #Who(st.prof, e).knows == 0
+			elseif ok and st.show == "here" then ok = not API.KnownHere(st.prof, e) end
+			if ok and st.hideKnown and API.KnownHere(st.prof, e) then ok = false end
+			if ok then
+				local vends = {}
+				for _, sv in ipairs(e.sources) do if sv.cat == "vendor" and not sv.other then vends[#vends + 1] = sv end end
+				if #vends > 0 then
+					local repTxt = e.itemID and API.RepNeeded and API.RepNeeded(e.itemID)
+					local fac, standing
+					if repTxt then fac, standing = repTxt:match("^(.-) %- (%a+)$") end
+					local lines = {}; for _, sv in ipairs(vends) do lines[#lines + 1] = sv.line end
+					if fac then
+						local g = fac .. "  |cff8a7050(reputation)|r"
+						isRep[g] = true
+						local v1 = vends[1]
+						put(g, { e = e, skill = st.prof, lines = lines, standing = standing, limited = v1.limited,
+							vname = v1.name or (v1.npc and D.npc[v1.npc] and D.npc[v1.npc][1]) })
+					else
+						for _, sv in ipairs(vends) do
+							local who = sv.name or (sv.npc and D.npc[sv.npc] and D.npc[sv.npc][1]) or "Vendor"
+							local g = who .. (sv.zone and ("  |cff8a7050- " .. sv.zone .. "|r") or "")
+							put(g, { e = e, skill = st.prof, lines = { sv.line }, limited = sv.limited, vname = who })
+							if sv.limited then kind[g] = 2 end
+						end
+					end
 				end
 			end
 		end
-		table.sort(zones)
-		for _, z in ipairs(zones) do
-			list[#list + 1] = { head = z .. "  |cff8a7050(" .. #byZone[z] .. ")|r" }
-			table.sort(byZone[z], function(a, b) return a.e.name < b.e.name end)
-			for _, r in ipairs(byZone[z]) do list[#list + 1] = r end
+		-- 1 reputation, 2 vendors with limited-supply recipes, 3 vendors whose recipes are always in stock
+		for _, g in ipairs(groups) do kind[g] = isRep[g] and 1 or kind[g] or 3 end
+		book.vendorKind = kind
+		table.sort(groups, function(a, b)
+			if kind[a] ~= kind[b] then return kind[a] < kind[b] end
+			if #byG[a] ~= #byG[b] then return #byG[a] > #byG[b] end
+			return a < b
+		end)
+		book.zoneData = byG
+		if not st.vendorSel or not byG[st.vendorSel] then st.vendorSel = groups[1] end
+		local STAND = { Neutral = 4, Friendly = 5, Honored = 6, Revered = 7, Exalted = 8 }
+		local heads, HEAD = {}, { "Reputation", "Vendors with limited recipes", "Vendors - always in stock" }
+		for _, g in ipairs(groups) do
+			table.sort(byG[g], function(a, b)
+				local sa, sb = STAND[a.standing or ""] or 0, STAND[b.standing or ""] or 0
+				if sa ~= sb then return sa < sb end
+				if (a.limited or false) ~= (b.limited or false) then return a.limited and true or false end
+				return a.e.learnedAt < b.e.learnedAt
+			end)
+			if not heads[kind[g]] then heads[kind[g]] = true; list[#list + 1] = { head = HEAD[kind[g]] } end
+			list[#list + 1] = { zone = g, n = #byG[g] }
 		end
-		if #list == 0 then list[1] = { head = "Nothing marked yet - pick a recipe and tick \"On my farm list\"." } end
+		if #list == 0 then list[1] = { head = "No vendor recipes match." } end
+		return
+	end
+	if st.view == "farm" or st.view == "zone" then
+		-- by zone: the left page lists the zones (with how many recipes), the right page the recipes in the one picked.
+		-- Farm list: your marked recipes from every profession; By zone: this profession's, through the filters above.
+		local byZone, zones = {}, {}
+		local function put(e, skill)
+			for _, z in ipairs(ZonesOf(e)) do
+				if not byZone[z] then byZone[z] = {}; zones[#zones + 1] = z end
+				byZone[z][#byZone[z] + 1] = { e = e, skill = skill }
+			end
+		end
+		if st.view == "farm" then
+			for _, p in ipairs(PROFS) do
+				for _, e in ipairs(API.BookEntries(p[1])) do
+					if st.farm[e.id] and (not q or e.name:lower():find(q, 1, true)) and not (st.hideKnown and API.KnownHere(p[1], e)) then put(e, p[1]) end
+				end
+			end
+		else
+			for _, e in ipairs(API.BookEntries(st.prof)) do
+				local ok = HasCat(e, st.cat) and (not q or e.name:lower():find(q, 1, true))
+				if ok and st.show == "bis" then ok = #BisFor(e) > 0
+				elseif ok and st.show == "nobody" then ok = #Who(st.prof, e).knows == 0
+				elseif ok and st.show == "here" then ok = not API.KnownHere(st.prof, e) end
+				if ok and st.hideKnown and API.KnownHere(st.prof, e) then ok = false end
+				if ok then put(e, st.prof) end
+			end
+		end
+		-- (most recipes first; the catch-all groups last)
+		table.sort(zones, function(a, b)
+			local la, lb = a:find("^Trainers") or a:find("^Anywhere") or a:find("^World drop"), b:find("^Trainers") or b:find("^Anywhere") or b:find("^World drop")
+			if (la and true or false) ~= (lb and true or false) then return not la end
+			if #byZone[a] ~= #byZone[b] then return #byZone[a] > #byZone[b] end
+			return a < b
+		end)
+		book.zoneData = byZone
+		local key = (st.view == "farm") and "farmZone" or "zoneSel"
+		if not st[key] or not byZone[st[key]] then st[key] = zones[1] end
+		for _, z in ipairs(zones) do
+			table.sort(byZone[z], function(a, b) if a.e.learnedAt ~= b.e.learnedAt then return a.e.learnedAt < b.e.learnedAt end return a.e.name < b.e.name end)
+			list[#list + 1] = { zone = z, n = #byZone[z] }
+		end
+		if #list == 0 then list[1] = { head = (st.view == "farm") and "Nothing marked yet - pick a recipe and tick \"On my farm list\"." or "No recipes match." } end
 		return
 	end
 	local band
@@ -232,6 +326,7 @@ local function Build()
 			if st.show == "nobody" and #w.knows > 0 then ok = false end
 			if st.show == "here" and API.KnownHere(st.prof, e) then ok = false end
 		end
+		if ok and st.hideKnown and API.KnownHere(st.prof, e) then ok = false end
 		if ok then
 			local b = e.learnedAt < 75 and "Apprentice (1-75)" or e.learnedAt < 150 and "Journeyman (75-150)" or e.learnedAt < 225 and "Expert (150-225)" or "Artisan (225-300)"
 			if b ~= band then band = b; list[#list + 1] = { head = b } end
@@ -244,6 +339,7 @@ end
 ---------------------------------------------------------------- the right page
 local function ClearDetail()
 	for _, f in ipairs(detail.items) do f:Hide() end
+	if detail.repCard then detail.repCard:Hide() end
 	detail.used = 0
 end
 local function DText(text, font, col, indent, gap)
@@ -267,10 +363,200 @@ local function DText(text, font, col, indent, gap)
 	f:Show()
 	return f
 end
-local function ShowDetail()
+local ShowDetail
+---------------------------------------------------------------- your standing with a faction (Vendors tab)
+local FAC_ID = { ["Timbermaw Hold"] = 576, ["Argent Dawn"] = 529, ["Thorium Brotherhood"] = 59, ["Cenarion Circle"] = 609,
+	["Zandalar Tribe"] = 270, ["Hydraxian Waterlords"] = 749, ["Brood of Nozdormu"] = 910, ["Darkmoon Faire"] = 909,
+	["Gadgetzan"] = 369, ["Everlook"] = 577, ["Ratchet"] = 470, ["Booty Bay"] = 21, ["Wintersaber Trainers"] = 589,
+	["Frostwolf Clan"] = 729, ["Stormpike Guard"] = 730, ["The Defilers"] = 510, ["The League of Arathor"] = 509,
+	["Warsong Outriders"] = 889, ["Silverwing Sentinels"] = 890, ["Ravenholdt"] = 349, ["Bloodsail Buccaneers"] = 87 }
+-- a token of each faction for the card's picture (an item it's known by)
+local FAC_ICON = { ["Timbermaw Hold"] = 21377, ["Argent Dawn"] = 12844, ["Thorium Brotherhood"] = 17010,
+	["Cenarion Circle"] = 20404, ["Zandalar Tribe"] = 19858, ["Hydraxian Waterlords"] = 17333 }
+local TIER_START = { [4] = 0, [5] = 3000, [6] = 9000, [7] = 21000, [8] = 42000 }
+local TIER_ID = { Neutral = 4, Friendly = 5, Honored = 6, Revered = 7, Exalted = 8 }
+local function Num(n) local s = tostring(math.floor(n)); while true do local k; s, k = s:gsub("^(%d+)(%d%d%d)", "%1,%2"); if k == 0 then return s end end end
+local function Secret(v) return issecretvalue and issecretvalue(v) end
+-- standingID (1-8), bar start, bar end, value (all absolute), or nil if this character hasn't met them
+local function MyRep(name)
+	local id = FAC_ID[name]
+	if id and C_Reputation and C_Reputation.GetFactionDataByID then
+		local ok, d = pcall(C_Reputation.GetFactionDataByID, id)
+		if ok and d and d.name and not Secret(d.currentStanding) then return d.reaction, d.currentReactionThreshold, d.nextReactionThreshold, d.currentStanding end
+	end
+	if id and GetFactionInfoByID then
+		local ok, n, _, st, lo, hi, v = pcall(GetFactionInfoByID, id)
+		if ok and n and st and not Secret(v) then return st, lo, hi, v end
+	end
+	local num = (GetNumFactions and GetNumFactions()) or 0
+	for i = 1, num do
+		local n, _, st, lo, hi, v = GetFactionInfo(i)
+		if n == name and not Secret(v) then return st, lo, hi, v end
+	end
+end
+local function RepCard(name)
+	local c = detail.repCard
+	if not c then
+		c = CreateFrame("Frame", nil, detail.child, BackdropTemplateMixin and "BackdropTemplate" or nil)
+		c:SetSize(W - LIST_W - 80, 64)
+		if c.SetBackdrop then
+			c:SetBackdrop({ bgFile = "Interface\\Tooltips\\UI-Tooltip-Background", edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
+				tile = true, tileSize = 16, edgeSize = 14, insets = { left = 3, right = 3, top = 3, bottom = 3 } })
+			c:SetBackdropColor(0.30, 0.19, 0.08, 0.92); c:SetBackdropBorderColor(0.75, 0.58, 0.25, 1)
+		end
+		c.icon = c:CreateTexture(nil, "ARTWORK"); c.icon:SetSize(44, 44); c.icon:SetPoint("LEFT", 10, 0)
+		c.icon:SetTexCoord(0.07, 0.93, 0.07, 0.93)
+		c.ring = c:CreateTexture(nil, "OVERLAY"); c.ring:SetSize(76, 76); c.ring:SetPoint("CENTER", c.icon, "CENTER", 0, 0)
+		c.ring:SetTexture("Interface\\Buttons\\UI-Quickslot2")
+		c.name = c:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge"); c.name:SetPoint("TOPLEFT", c.icon, "TOPRIGHT", 12, 2)
+		c.stand = c:CreateFontString(nil, "OVERLAY", "GameFontHighlight"); c.stand:SetPoint("TOPRIGHT", -12, -9)
+		c.bar = CreateFrame("StatusBar", nil, c); c.bar:SetPoint("TOPLEFT", c.icon, "TOPRIGHT", 12, -20); c.bar:SetPoint("RIGHT", -12, 0); c.bar:SetHeight(13)
+		c.bar:SetStatusBarTexture("Interface\\TargetingFrame\\UI-StatusBar")
+		c.bar.bg = c.bar:CreateTexture(nil, "BACKGROUND"); c.bar.bg:SetAllPoints(); c.bar.bg:SetColorTexture(0, 0, 0, 0.55)
+		c.bar.spark = c.bar:CreateTexture(nil, "OVERLAY"); c.bar.spark:SetTexture("Interface\\CastingBar\\UI-CastingBar-Spark")
+		c.bar.spark:SetBlendMode("ADD"); c.bar.spark:SetSize(20, 30)
+		c.bar.txt = c.bar:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall"); c.bar.txt:SetPoint("CENTER", 0, 1)
+		c.pips = c:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall"); c.pips:SetPoint("TOPLEFT", c.bar, "BOTTOMLEFT", 0, -4)
+		c.next = c:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall"); c.next:SetPoint("TOPRIGHT", c.bar, "BOTTOMRIGHT", 0, -4)
+		detail.repCard = c
+	end
+	local instant = (C_Item and C_Item.GetItemInfoInstant) or GetItemInfoInstant
+	local icon = FAC_ICON[name] and instant and select(5, instant(FAC_ICON[name]))
+	c.icon:SetTexture(icon or "Interface\\Icons\\INV_Misc_Book_09")
+	c.name:SetText(name); c.name:SetTextColor(1, 0.85, 0.45)
+	local st, lo, hi, v = MyRep(name)
+	local col = (FACTION_BAR_COLORS and FACTION_BAR_COLORS[st or 4]) or { r = 0.8, g = 0.7, b = 0.2 }
+	c.bar:SetStatusBarColor(col.r, col.g, col.b)
+	if st and lo and hi and v then
+		local span = math.max(1, hi - lo)
+		c.bar:SetMinMaxValues(0, span); c.bar:SetValue(v - lo)
+		c.stand:SetText(_G["FACTION_STANDING_LABEL" .. st] or "?"); c.stand:SetTextColor(col.r, col.g, col.b)
+		c.bar.txt:SetText(st >= 8 and "Exalted" or (Num(v - lo) .. " / " .. Num(span)))
+		local f = (v - lo) / span
+		c.bar.spark:SetPoint("CENTER", c.bar, "LEFT", f * (W - LIST_W - 80 - 78), 0); c.bar.spark:SetShown(f > 0.01 and f < 0.99)
+		c.next:SetText(st < 8 and ("|cffd8c8a0" .. Num(hi - v) .. " to " .. (_G["FACTION_STANDING_LABEL" .. (st + 1)] or "next") .. "|r") or "|cff40ff40Maxed|r")
+	else
+		c.bar:SetMinMaxValues(0, 1); c.bar:SetValue(0); c.bar.spark:Hide()
+		c.stand:SetText("Not met yet"); c.stand:SetTextColor(0.7, 0.7, 0.7)
+		c.bar.txt:SetText("This character hasn't met them"); c.next:SetText("")
+	end
+	-- the standings that open these recipes: lit once you're there
+	local pips = {}
+	for _, tn in ipairs({ "Friendly", "Honored", "Revered", "Exalted" }) do
+		pips[#pips + 1] = ((st or 0) >= TIER_ID[tn] and "|cff40ff40" or "|cff8a7a60") .. tn .. "|r"
+	end
+	c.pips:SetText(table.concat(pips, "  |cffc8a060*|r  "))
+	c:ClearAllPoints(); c:SetPoint("TOPLEFT", 0, -(detail.y + 8)); c:Show()
+	detail.y = detail.y + 8 + 64
+	return st, v
+end
+-- a limited-supply recipe: what the vendor had when you last looked, and how long it took to come back
+local function Dur(s)
+	s = math.max(0, math.floor(s))
+	local fl = math.floor
+	if s >= 86400 then return ("%dd %dh"):format(fl(s / 86400), fl((s % 86400) / 3600)) end
+	if s >= 3600 then return ("%dh %dm"):format(fl(s / 3600), fl((s % 3600) / 60)) end
+	return ("%dm"):format(math.max(1, fl(s / 60)))
+end
+local function StockLine(vname, itemID)
+	local s = API.Stock and API.Stock(vname, itemID)
+	if not s then return "|cff8a7050Restock timer not known yet - open this vendor to start tracking it|r" end
+	local now, t = time(), ""
+	if s.n and s.n > 0 then t = ("|cff1a7a1aIn stock (%d)|r when you looked %s ago"):format(s.n, Dur(now - s.t))
+	else t = ("|cffa33a1aSold out|r when you looked %s ago"):format(Dur(now - s.t)) end
+	if s.rs then
+		t = t .. (" - restocks within ~%s"):format(Dur(s.rs))
+		if s.n == 0 and s.zeroT then
+			local left = s.zeroT + s.rs - now
+			t = t .. (left > 0 and (" (back by ~%s from now)"):format(Dur(left)) or " (should be back now)")
+		end
+	else
+		t = t .. " - restock time: buy it out and look again later to learn it"
+	end
+	return t
+end
+-- vendors who won't trade at all below a standing (on top of what each recipe asks for)
+local VENDOR_MIN = { [12944] = "Thorium Brotherhood - Friendly",   -- Lokhtos Darkbargainer
+	[11557] = "Timbermaw Hold - Friendly" }                            -- Meilosh
+-- a vendor who won't trade below a standing: say so, and where the same recipe needs no reputation at all
+--   "Lokhtos Darkbargainer only trades from Thorium Brotherhood - Friendly. No reputation needed from Kania (Silithus)."
+local function VName(s) return s.name or (s.npc and D.npc[s.npc] and D.npc[s.npc][1]) or "This vendor" end
+local function VendorMinLine(e, s)
+	local vm = s.npc and VENDOR_MIN[s.npc]
+	if not vm then return end
+	local free = {}
+	for _, o in ipairs(e.sources) do
+		if o.cat == "vendor" and not o.other and o ~= s and not (o.npc and VENDOR_MIN[o.npc]) then
+			free[#free + 1] = VName(o) .. (o.zone and (" (" .. o.zone .. ")") or "")
+		end
+	end
+	return "|cffa33a1a" .. VName(s) .. " only trades from " .. vm .. ".|r"
+		.. (#free > 0 and (" |cff1a7a1aNo reputation needed from " .. table.concat(free, ", ") .. ".|r") or " |cff8a7050The only vendor with it.|r")
+end
+local function ShowZone()
+	local st = S()
+	local key = (st.view == "farm") and "farmZone" or (st.view == "vendor") and "vendorSel" or "zoneSel"
+	local z = st[key]
+	local items = z and book.zoneData and book.zoneData[z]
+	ClearDetail(); detail.y = 0; detail.farm:Hide()
+	if not items then DText("Pick a zone on the left.", "GameFontNormalLarge", INK2, 0, 20); detail.child:SetHeight(100); return end
+	DText((z:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")), "QuestTitleFont", HEAD, 0, 2)
+	DText(#items .. (#items == 1 and " recipe" or " recipes") .. " - click one for its page", "GameFontNormalSmall", INK2)
+	local lastProf, lastHead
+	local vk = st.view == "vendor" and book.vendorKind and book.vendorKind[z]
+	local myStand, myVal
+	if vk == 1 then myStand, myVal = RepCard(z:match("^(.-)  ") or z) end
+	for _, it in ipairs(items) do
+		local e = it.e
+		if st.view == "farm" and it.skill ~= lastProf then lastProf = it.skill; DText(PNAME[it.skill] or "", "GameFontNormalLarge", HEAD, 0, 10) end
+		-- vendors: a reputation's recipes by the standing each needs; a vendor's limited-supply ones apart from the rest
+		local tid = TIER_ID[it.standing or ""]
+		local h = (vk == 1 and ((it.standing or "?") .. ((tid and myStand and myStand >= tid) and "  |cff1a7a1a- you're there|r"
+			or (tid and myVal and ("  |cff8a7050- " .. Num(TIER_START[tid] - myVal) .. " to go|r")) or "")))
+			or (vk == 2 and (it.limited and "Limited supply - restocks" or "Always in stock")) or (vk == 3 and "Always in stock") or nil
+		if h and h ~= lastHead then lastHead = h; DText(h, "GameFontNormalLarge", HEAD, 0, 10) end
+		local lvl = BisLevel(BisFor(e))
+		local known = API.KnownHere(it.skill, e)
+		-- what to do here: the source lines for this zone
+		local here = {}
+		if it.lines then for _, l in ipairs(it.lines) do here[#here + 1] = l end end
+		if it.standing and vk ~= 1 then here[#here + 1] = "|cffa33a1aNeeds " .. it.standing .. "|r" end
+		if it.limited and e.itemID then here[#here + 1] = StockLine(it.vname, e.itemID) end
+		-- a reputation the recipe asks for (its tooltip), or the one a vendor here asks for before trading at all
+		local rep = not it.standing and e.itemID and API.RepNeeded and API.RepNeeded(e.itemID)
+		local vmLine
+		if not rep and not it.standing then
+			for _, s in ipairs(e.sources) do
+				if s.cat == "vendor" and s.npc and VENDOR_MIN[s.npc] and s.zone == z then vmLine = VendorMinLine(e, s); break end
+			end
+		end
+		if not it.standing and not rep and e.itemID and not GII(e.itemID) and C_Item and C_Item.RequestLoadItemDataByID then pcall(C_Item.RequestLoadItemDataByID, e.itemID) end
+		if not it.lines then for _, s in ipairs(e.sources) do
+			local sz = (s.cat == "trainer" and "Trainers (cities)") or (s.kind == "world" and ("World drop" .. (s.zones and s.zones[1] and (" (" .. s.zones[1] .. ")") or "")))
+				or s.zone or (s.text and s.text:match("%(([^%(%)]+)%)%s*$"))
+			if sz == z and not s.other then here[#here + 1] = s.line end
+		end end
+		local f = DText(("|cff8a7050%d|r  %s%s|r%s%s"):format(e.learnedAt, known and "|cff1a7a1a" or "|cff331f0d", e.name, known and " (known)" or "",
+			lvl and ("  |cff" .. BISHEX[lvl] .. BISTAG[lvl] .. "|r") or ""), "GameFontNormal", INK, 8, 6)
+		f:SetScript("OnClick", function() book.zonePick = it; ShowDetail() end)
+		f.tip = function(tt) tt:AddLine(e.name); tt:AddLine("Click for its page", 0.5, 0.8, 1) end
+		if #here > 0 then DText("|cff6a5030" .. table.concat(here, "\n") .. "|r", "GameFontNormalSmall", INK2, 20, 1) end
+		if rep then DText("|cffa33a1aRequires reputation:|r " .. rep, "GameFontNormalSmall", INK, 20, 1) end
+		if vmLine then DText(vmLine, "GameFontNormalSmall", INK, 20, 1) end
+	end
+	detail.child:SetHeight(detail.y + 20)
+end
+function ShowDetail()
 	if not detail then return end
+	local st0 = S()
+	local grouped = st0.view == "zone" or st0.view == "farm" or st0.view == "vendor"
+	if grouped and not book.zonePick then return ShowZone() end
 	ClearDetail(); detail.y = 0
-	local r = selected
+	local r = grouped and book.zonePick or selected
+	if r and r.e and grouped then
+		local back = DText("|cff1a5aa3< back to the list|r", "GameFontNormalSmall", INK, 0, 0)
+		back:SetScript("OnClick", function() book.zonePick = nil; ShowDetail() end)
+	end
 	if not r or not r.e then
 		DText("Pick a recipe on the left.", "GameFontNormalLarge", INK2, 0, 20)
 		detail.farm:Hide(); detail.child:SetHeight(100); return
@@ -306,6 +592,13 @@ local function ShowDetail()
 		if s.map and s.x then
 			f:SetScript("OnClick", function() Arrow(e, s) end)
 			f.tip = function(tt) tt:AddLine(s.line or ""); tt:AddLine(("Click: arrow to %s (%.0f, %.0f)"):format(s.zone or "there", s.x, s.y), 0.5, 0.8, 1) end
+		end
+		-- can you buy it now: a limited-supply recipe's stock, and a vendor who wants a standing before trading at all
+		if s.cat == "vendor" and not s.other then
+			local vname = s.name or (s.npc and D.npc[s.npc] and D.npc[s.npc][1])
+			if s.limited and e.itemID then DText(StockLine(vname, e.itemID), "GameFontNormalSmall", INK2, 22, 1) end
+			local vl = VendorMinLine(e, s)
+			if vl then DText(vl, "GameFontNormalSmall", INK2, 22, 1) end
 		end
 	end
 	if #e.sources == 0 then DText("No source known.", "GameFontNormal", INK2, 8) end
@@ -373,9 +666,15 @@ local function Row(i)
 	r.bis = r:CreateTexture(nil, "BACKGROUND", nil, -1); r.bis:SetAllPoints(); r.bis:Hide()
 	r:SetHighlightTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight", "ADD")
 	r.icon = r:CreateTexture(nil, "ARTWORK"); r.icon:SetSize(14, 14); r.icon:SetPoint("LEFT", 2, 0)
-	r.t = r:CreateFontString(nil, "OVERLAY", "GameFontNormal"); r.t:SetPoint("LEFT", 20, 0); r.t:SetJustifyH("LEFT"); r.t:SetWidth(LIST_W - 150); r.t:SetShadowOffset(0, 0)
+	r.t = r:CreateFontString(nil, "OVERLAY", "GameFontNormal"); r.t:SetPoint("LEFT", 20, 0); r.t:SetJustifyH("LEFT"); r.t:SetWidth(LIST_W - 190); r.t:SetShadowOffset(0, 0)
+	r.t:SetWordWrap(false)
 	r.tag = r:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall"); r.tag:SetPoint("RIGHT", -4, 0); r.tag:SetShadowOffset(0, 0)
-	r:SetScript("OnClick", function(self) if self.data and self.data.e then selected = self.data; book.Refresh(true) end end)
+	r.bt = r:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall"); r.bt:SetPoint("RIGHT", -52, 0); r.bt:SetShadowOffset(0, 0)
+	r:SetScript("OnClick", function(self)
+		local d = self.data
+		if d and d.zone then local s = S(); s[(s.view == "farm") and "farmZone" or (s.view == "vendor") and "vendorSel" or "zoneSel"] = d.zone; book.zonePick = nil; book.Refresh(true)
+		elseif d and d.e then selected = d; book.Refresh(true) end
+	end)
 	rows[i] = r
 	return r
 end
@@ -384,8 +683,14 @@ local function DrawList()
 	for i, d in ipairs(list) do
 		local r = Row(i)
 		r.data = d
-		if d.head then
-			r.icon:Hide(); r.tag:SetText(""); r.bis:Hide()
+		if d.zone then
+			local key = (st.view == "farm") and "farmZone" or (st.view == "vendor") and "vendorSel" or "zoneSel"
+			r.icon:Hide(); r.bis:Hide(); r.bt:SetText("")
+			r.t:SetFontObject("GameFontNormal"); r.t:SetText(d.zone); r.t:SetTextColor(INK[1], INK[2], INK[3])
+			r.tag:SetText("|cff8a7050" .. d.n .. (d.n == 1 and " recipe" or " recipes") .. "|r")
+			r:EnableMouse(true); r.hl:SetShown(st[key] == d.zone)
+		elseif d.head then
+			r.icon:Hide(); r.tag:SetText(""); r.bis:Hide(); r.bt:SetText("")
 			r.t:SetFontObject("GameFontNormalLarge"); r.t:SetText(d.head); r.t:SetTextColor(HEAD[1], HEAD[2], HEAD[3])
 			r:EnableMouse(false); r.hl:Hide()
 		else
@@ -395,8 +700,8 @@ local function DrawList()
 			local known = API.KnownHere(d.skill, e)
 			r.t:SetFontObject("GameFontNormal")
 			local lvl = BisLevel(BisFor(e))
-			r.t:SetText(("|cff8a7050%d|r  %s%s%s"):format(e.learnedAt, known and "|cff1a7a1a" or "", e.name, known and " (known)|r" or "") .. (st.farm[e.id] and "  |cffa33a1a*|r" or "")
-				.. (lvl and ("  |cff" .. BISHEX[lvl] .. BISTAG[lvl] .. "|r") or ""))
+			r.t:SetText(("|cff8a7050%d|r  %s%s%s"):format(e.learnedAt, known and "|cff1a7a1a" or "", e.name, known and " (known)|r" or "") .. (st.farm[e.id] and "  |cffa33a1a*|r" or ""))
+			r.bt:SetText(lvl and ("|cff" .. BISHEX[lvl] .. BISTAG[lvl] .. "|r") or "")
 			r.bis:SetShown(lvl and true or false)
 			if lvl then local c = BISCOL[lvl]; r.bis:SetColorTexture(c[1], c[2], c[3], lvl == "pink" and 0.20 or 0.26) end
 			r.t:SetTextColor(INK[1], INK[2], INK[3])
@@ -429,30 +734,38 @@ local function Create()
 	tinsert(UISpecialFrames, "RecipeSourcesBook")
 	-- the two pages (parchment), with a spine between
 	local function Page(x, w)
-		local p = book:CreateTexture(nil, "BORDER"); p:SetPoint("TOPLEFT", x, -86); p:SetSize(w, H - 104)
+		local p = book:CreateTexture(nil, "BORDER"); p:SetPoint("TOPLEFT", x, -86); p:SetSize(w, PAGE_H)
 		p:SetColorTexture(0.92, 0.85, 0.68, 1)
 		local sh = book:CreateTexture(nil, "ARTWORK"); sh:SetAllPoints(p); sh:SetColorTexture(0.55, 0.40, 0.2, 0.10)
 		return p
 	end
 	Page(16, LIST_W - 4); Page(LIST_W + 18, W - LIST_W - 34)
-	local spine = book:CreateTexture(nil, "ARTWORK"); spine:SetPoint("TOPLEFT", LIST_W + 10, -86); spine:SetSize(10, H - 104); spine:SetColorTexture(0.2, 0.11, 0.05, 1)
+	local spine = book:CreateTexture(nil, "ARTWORK"); spine:SetPoint("TOPLEFT", LIST_W + 10, -86); spine:SetSize(10, PAGE_H); spine:SetColorTexture(0.2, 0.11, 0.05, 1)
 	local title = book:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge"); title:SetPoint("TOPLEFT", 20, -14); title:SetText("|cffd4a017Pint's|r Profession Book")
 	local close = CreateFrame("Button", nil, book, "UIPanelCloseButton"); close:SetPoint("TOPRIGHT", -4, -4)
 	book.search = CreateFrame("EditBox", nil, book, "SearchBoxTemplate"); book.search:SetSize(180, 20); book.search:SetPoint("TOPRIGHT", -40, -12)
 	book.search:SetScript("OnTextChanged", function(self) if SearchBoxTemplate_OnTextChanged then SearchBoxTemplate_OnTextChanged(self) end; book.Refresh() end)
 	-- profession buttons, and the farm list
 	book.profBtns = {}
-	local x = 16
+	-- (all nine across the top, sized to fit inside the cover)
+	local x, bw = 16, math.floor((W - 32 - 8 * 3) / #PROFS)
 	for _, p in ipairs(PROFS) do
-		local w = math.max(68, (#p[2]) * 7 + 16)
-		local b = Btn(book, p[2], w, function() local s = S(); s.prof = p[1]; s.view = nil; selected = nil; book.Refresh() end)
+		local b = Btn(book, p[2], bw, function() local s = S(); s.prof = p[1]; if s.view == "farm" then s.view = nil end; selected = nil; book.Refresh() end)
 		b:SetPoint("TOPLEFT", x, -36); b.skill = p[1]; book.profBtns[#book.profBtns + 1] = b
-		x = x + w + 2
+		x = x + bw + 3
 	end
-	book.farmBtn = Btn(book, "Farm list", 90, function() local s = S(); s.view = (s.view ~= "farm") and "farm" or nil; selected = nil; book.Refresh() end)
-	book.farmBtn:SetPoint("TOPLEFT", x + 8, -36)
+	-- tabs along the bottom: every recipe by skill, the recipes by the zone you get them in, your farm list by zone;
+	-- and the shopping lists
+	book.tabs = {}
+	local TABS = { { nil, "All recipes - by skill", 170 }, { "zone", "By zone - where to farm or buy", 220 }, { "vendor", "Vendors - by reputation and vendor", 240 }, { "farm", "Farm list", 150 } }
+	for i, t in ipairs(TABS) do
+		local b = Btn(book, t[2], t[3], function() local s = S(); s.view = t[1]; selected = nil; book.zonePick = nil; book.Refresh() end)
+		if i == 1 then b:SetPoint("BOTTOMLEFT", 16, 14) else b:SetPoint("LEFT", book.tabs[i - 1], "RIGHT", 6, 0) end
+		b.view = t[1]; book.tabs[i] = b
+	end
+	book.farmBtn = book.tabs[4]
 	book.shopBtn = Btn(book, "BiS shopping lists", 140, function() API.MakeShoppingLists() end)
-	book.shopBtn:SetPoint("LEFT", book.farmBtn, "RIGHT", 6, 0)
+	book.shopBtn:SetPoint("BOTTOMRIGHT", -16, 14)
 	book.shopBtn:SetScript("OnEnter", function(self)
 		GameTooltip:SetOwner(self, "ANCHOR_BOTTOM"); GameTooltip:AddLine("BiS shopping lists")
 		GameTooltip:AddLine("Makes two lists on Pint's Auctions' Shopping tab: \"BiS recipes\" - endgame BiS enchant and crafted-gear recipes this character hasn't learned - and this character's BiS gear it doesn't have. Only things seen on the auction house go in.", 1, 1, 1, true)
@@ -474,15 +787,19 @@ local function Create()
 	end
 	book.catBtn = Cycle("Source", CATS, "cat", 16)
 	book.showBtn = Cycle("Show", SHOWS, "show", 190)
-	book.count = book:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall"); book.count:SetPoint("LEFT", book.showBtn, "RIGHT", 12, 0)
+	-- known recipes (this character): shown or hidden, on top of the Show filter
+	book.knownBtn = Btn(book, "", 150, function() local s = S(); s.hideKnown = not s.hideKnown or nil; selected = nil; book.Refresh() end)
+	book.knownBtn:SetPoint("TOPLEFT", 364, -60)
+	book.knownBtn.Update = function() book.knownBtn:SetText(S().hideKnown and "Known: hidden" or "Known: shown") end
+	book.count = book:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall"); book.count:SetPoint("LEFT", book.knownBtn, "RIGHT", 12, 0)
 	-- left page: the list
 	local sf = CreateFrame("ScrollFrame", nil, book, "UIPanelScrollFrameTemplate")
-	sf:SetPoint("TOPLEFT", 24, -94); sf:SetSize(LIST_W - 40, H - 120)
+	sf:SetPoint("TOPLEFT", 24, -94); sf:SetSize(LIST_W - 40, PAGE_H - 16)
 	book.listChild = CreateFrame("Frame", nil, sf); book.listChild:SetSize(LIST_W - 40, 1); sf:SetScrollChild(book.listChild)
 	book.listScroll = sf
 	-- right page: the recipe
 	local df = CreateFrame("ScrollFrame", nil, book, "UIPanelScrollFrameTemplate")
-	df:SetPoint("TOPLEFT", LIST_W + 32, -98); df:SetSize(W - LIST_W - 80, H - 126)
+	df:SetPoint("TOPLEFT", LIST_W + 32, -98); df:SetSize(W - LIST_W - 80, PAGE_H - 22)
 	detail = { items = {}, used = 0, y = 0 }
 	detail.child = CreateFrame("Frame", nil, df); detail.child:SetSize(W - LIST_W - 80, 1); df:SetScrollChild(detail.child)
 	detail.farm = CreateFrame("CheckButton", nil, detail.child, "UICheckButtonTemplate"); detail.farm:SetSize(26, 26)
@@ -508,13 +825,13 @@ local function Create()
 			if b.LockHighlight then if on then b:LockHighlight() else b:UnlockHighlight() end end
 		end
 		local nFarm = 0; for _ in pairs(s.farm) do nFarm = nFarm + 1 end
-		book.farmBtn:SetText("Farm list (" .. nFarm .. ")")
-		if s.view == "farm" then book.farmBtn:LockHighlight() else book.farmBtn:UnlockHighlight() end
-		book.catBtn.Update(); book.showBtn.Update()
-		book.catBtn:SetShown(s.view ~= "farm"); book.showBtn:SetShown(s.view ~= "farm")
+		book.farmBtn:SetText("Farm list (" .. nFarm .. ") - by zone")
+		for _, t in ipairs(book.tabs) do t:SetEnabled(t.view ~= s.view) end
+		book.catBtn.Update(); book.showBtn.Update(); book.knownBtn.Update()
+		book.catBtn:SetShown(s.view ~= "farm" and s.view ~= "vendor"); book.showBtn:SetShown(s.view ~= "farm")
 		Build()
-		local n = 0; for _, d in ipairs(list) do if d.e then n = n + 1 end end
-		book.count:SetText(n .. " recipes"); book.count:SetTextColor(0.9, 0.8, 0.6)
+		local n, nz = 0, 0; for _, d in ipairs(list) do if d.e then n = n + 1 elseif d.zone then nz = nz + 1 end end
+		book.count:SetText(nz > 0 and (nz .. " zones") or (n .. " recipes")); book.count:SetTextColor(0.9, 0.8, 0.6)
 		if not keepList then book.listScroll:SetVerticalScroll(0) end
 		DrawList()
 		ShowDetail()
@@ -532,21 +849,29 @@ local function Seen(A, id)
 	if A.Average and A.Average(id, nil) then return true end
 	return false
 end
-function API.MakeShoppingLists(quiet)
+local shopRetry = 0
+function API.MakeShoppingLists(quiet, retry)
+	if not retry then shopRetry = 0 end
 	local A = _G.PintsAuctions
+	local waiting = 0         -- (items whose names the game hasn't sent yet: asked for, and the lists made again shortly)
 	if not (A and A.db and A.db.lists) then if not quiet then print("|cff66ccffRecipe Sources:|r Pint's Auctions isn't loaded - the lists go into its Shopping tab.") end return end
 	-- recipes
-	local terms, have = {}, {}
+	local terms, have, mine, haveMine = {}, {}, {}, {}
 	for _, p in ipairs(PROFS) do
+		local rank = API.MySkill and API.MySkill(p[1])
 		for _, e in ipairs(API.BookEntries(p[1])) do
 			local lvl = BisLevel(BisFor(e))
 			if (lvl == "green" or lvl == "yellow") and e.itemID and not API.KnownHere(p[1], e) and Seen(A, e.itemID) then
 				local n = ItemName(e.itemID)
+				if not n then waiting = waiting + 1 end
 				if n and not have[n] then have[n] = true; terms[#terms + 1] = { text = n, exact = true } end
+				-- (and the ones this character could learn right now: it has the profession and the skill for it)
+				if n and rank and rank >= (e.learnedAt or 0) and not haveMine[n] then haveMine[n] = true; mine[#mine + 1] = { text = n, exact = true } end
 			end
 		end
 	end
 	A.db.lists["BiS recipes"] = terms
+	A.db.lists["BiS recipes I can learn (" .. (UnitName("player") or "?") .. ")"] = mine
 	-- gear
 	local me = UnitName("player")
 	local gear, seen = {}, {}
@@ -571,7 +896,7 @@ function API.MakeShoppingLists(quiet)
 						local count = (C_Item and C_Item.GetItemCount and C_Item.GetItemCount(id, true)) or (GetItemCount and GetItemCount(id, true)) or 0
 						if count == 0 and Seen(A, id) then
 							local n = ItemName(id)
-							if n then gear[#gear + 1] = { text = n, exact = true } end
+							if n then gear[#gear + 1] = { text = n, exact = true } else waiting = waiting + 1 end
 						end
 					end
 				end
@@ -580,8 +905,13 @@ function API.MakeShoppingLists(quiet)
 	end
 	local gname = "BiS gear (" .. me .. ")"
 	A.db.lists[gname] = gear
+	-- (an item the game hadn't named yet was left out: once its name comes in, the lists are made again - a few tries)
+	if waiting > 0 and shopRetry < 4 then
+		shopRetry = shopRetry + 1
+		C_Timer.After(2, function() pcall(API.MakeShoppingLists, true, true) end)
+	end
 	if not quiet then
-		print(("|cff66ccffRecipe Sources:|r shopping lists made for Pint's Auctions - \"BiS recipes\" (%d) and \"%s\" (%d%s). Only items seen on the auction house are in them; a full scan finds more."):format(#terms, gname, #gear, spec and "" or ", no BiS spec known for this character"))
+		print(("|cff66ccffRecipe Sources:|r shopping lists made for Pint's Auctions - \"BiS recipes\" (%d), \"BiS recipes I can learn\" (%d) and \"%s\" (%d%s). Only items seen on the auction house are in them; a full scan finds more."):format(#terms, #mine, gname, #gear, spec and "" or ", no BiS spec known for this character"))
 	end
 	return #terms, #gear
 end
@@ -599,6 +929,30 @@ local function Toggle()
 	if book:IsShown() then book:Hide() else book:Show(); book.Refresh() end
 end
 API.ToggleBook = Toggle
+-- open the book at a recipe: its spell, or (isItem) the item it makes or the recipe item - from Pint's BiS Journey
+function API.OpenBook(id, isItem)
+	local R = RecipeSourcesData and RecipeSourcesData.recipes
+	if not (R and id) then return end
+	local spell = not isItem and R[id] and id
+	if not spell and isItem then
+		for sid, m in pairs(RecipeSourcesData.make or {}) do if m[1] == id and R[sid] then spell = sid; break end end
+		if not spell then for sid, r in pairs(R) do if r[3] == id then spell = sid; break end end end
+	end
+	if not spell then return end
+	if not book then Create(); book:Hide() end
+	local s = S()
+	s.view = nil; s.prof = R[spell][1]; book.zonePick = nil; selected = nil
+	if book.search:GetText() ~= "" then book.search:SetText("") end
+	book:Show(); book.Refresh()
+	local function find() for i, d in ipairs(list) do if d.e and d.e.id == spell then return i, d end end end
+	local i, d = find()
+	if not d then s.cat = "all"; s.show = "all"; s.hideKnown = nil; book.Refresh(); i, d = find() end   -- (a filter hid it)
+	if not d then return end
+	selected = d; book.Refresh(true)
+	local sc = book.listScroll
+	sc:SetVerticalScroll(math.min(math.max(0, (i - 8) * ROW_H), sc:GetVerticalScrollRange() or 0))
+	return true
+end
 
 ---------------------------------------------------------------- minimap button, slash
 SLASH_PINTSBOOK1 = "/pbook"
