@@ -426,7 +426,7 @@ end
 -- No raids are open on WoW Forever yet: a drop from a raid boss or raid mob (Molten Core, Onyxia, Blackwing Lair, Zul'Gurub,
 -- Ahn'Qiraj, Naxxramas) comes off a recipe until it's confirmed there, and a recipe left with no way to get it is hidden
 -- with the unconfirmed ones (/rsrc classic shows them).
-local RAID = { [409] = true, [469] = true, [249] = true, [309] = true, [509] = true, [531] = true, [533] = true }
+local RAID = { [409] = true, [469] = true, [309] = true, [509] = true, [531] = true, [533] = true }   -- (Onyxia's Lair, 249, opened 9 December 2026)
 local RAID_ZONE = { ["Molten Core"] = true, ["Blackwing Lair"] = true, ["Onyxia's Lair"] = true, ["Zul'Gurub"] = true,
 	["Ruins of Ahn'Qiraj"] = true, ["Temple of Ahn'Qiraj"] = true, ["Ahn'Qiraj"] = true, ["Naxxramas"] = true }
 local RAID_NPC = { [15341] = true }   -- General Rajaxx (the data has him outside, where his event starts)

@@ -569,8 +569,22 @@ function ShowDetail()
 	DText(e.name, "QuestTitleFont", HEAD, 0, 2)
 	DText(("Requires %s (%d)"):format(PNAME[skill] or "?", e.learnedAt) .. (e.spec and ("  |cff8a7050- " .. (GetSpellInfo and GetSpellInfo(e.spec) or (C_Spell and C_Spell.GetSpellName and C_Spell.GetSpellName(e.spec)) or "a specialisation") .. " only|r") or ""), "GameFontNormal", INK2)
 	if e.itemID then
-		local f = DText("Recipe item: " .. (ItemName(e.itemID) or ("item " .. e.itemID)), "GameFontNormalSmall", INK2)
-		f.tip = function(tt) tt:SetItemByID(e.itemID) end
+		-- the recipe as a link: its icon and quality-coloured name, whether it binds (BoP / BoE); hover for its tooltip,
+		-- Shift-click to link it in chat
+		local _, link, quality, _, _, _, _, _, _, _, _, _, _, bind = GII(e.itemID)
+		local BIND = { [1] = "|cffa33a1aBinds when picked up|r", [2] = "|cff1a7a1aBinds when equipped|r", [3] = "|cff8a7050Binds when used|r" }
+		local name = ItemName(e.itemID) or ("item " .. e.itemID)
+		local qc = quality and ITEM_QUALITY_COLORS and ITEM_QUALITY_COLORS[quality]
+		local shown = (qc and qc.hex or "|cff1a5aa3") .. "[" .. name .. "]|r"
+		local f = DText("Recipe item: |T" .. (ItemIcon(e.itemID) or 134939) .. ":16|t " .. shown
+			.. (BIND[bind] and ("  " .. BIND[bind]) or (bind == 0 and "  |cff1a7a1aNo binding (tradeable)|r" or "")), "GameFontNormal", INK2)
+		f.tip = function(tt) tt:SetItemByID(e.itemID); tt:AddLine("Shift-click: link it in chat", 0.5, 0.8, 1) end
+		f:SetScript("OnClick", function()
+			local l = link or select(2, GII(e.itemID))
+			if l and IsModifiedClick and IsModifiedClick("CHATLINK") and ChatEdit_InsertLink then ChatEdit_InsertLink(l) end
+		end)
+		-- (the game hasn't loaded the item yet: look again a couple of times)
+		if not bind and (r.bindTries or 0) < 3 then r.bindTries = (r.bindTries or 0) + 1; C_Timer.After(0.5, function() if selected == r or book.zonePick == r then ShowDetail() end end) end
 		-- a reputation the recipe asks for (its tooltip's "Requires <faction> - <standing>")
 		local rep = API.RepNeeded and API.RepNeeded(e.itemID)
 		if rep then DText("|cffa33a1aRequires reputation:|r " .. rep, "GameFontNormal", INK) end
@@ -860,6 +874,7 @@ function API.MakeShoppingLists(quiet, retry)
 	if not (A and A.db and A.db.lists) then if not quiet then print("|cff66ccffRecipe Sources:|r Pint's Auctions isn't loaded - the lists go into its Shopping tab.") end return end
 	-- recipes
 	local terms, have, mine, haveMine = {}, {}, {}, {}
+	local byProf = {}      -- [profession] = this character's learnable ones of it
 	for _, p in ipairs(PROFS) do
 		local rank = API.MySkill and API.MySkill(p[1])
 		for _, e in ipairs(API.BookEntries(p[1])) do
@@ -869,12 +884,21 @@ function API.MakeShoppingLists(quiet, retry)
 				if not n then waiting = waiting + 1 end
 				if n and not have[n] then have[n] = true; terms[#terms + 1] = { text = n, exact = true } end
 				-- (and the ones this character could learn right now: it has the profession and the skill for it)
-				if n and rank and rank >= (e.learnedAt or 0) and not haveMine[n] then haveMine[n] = true; mine[#mine + 1] = { text = n, exact = true } end
+				if n and rank and rank >= (e.learnedAt or 0) and not haveMine[n] then
+					haveMine[n] = true; mine[#mine + 1] = { text = n, exact = true }
+					byProf[p[2]] = byProf[p[2]] or {}; table.insert(byProf[p[2]], { text = n, exact = true })
+				end
 			end
 		end
 	end
 	A.db.lists["BiS recipes"] = terms
 	A.db.lists["BiS recipes I can learn (" .. (UnitName("player") or "?") .. ")"] = mine
+	-- and one list per profession this character has ("BiS Enchanting recipes (Rain)"), so a single profession can be
+	-- shopped on its own; a profession with nothing left to buy has no list (an old one is cleared)
+	for _, p in ipairs(PROFS) do
+		local key = "BiS " .. p[2] .. " recipes (" .. (UnitName("player") or "?") .. ")"
+		A.db.lists[key] = (byProf[p[2]] and #byProf[p[2]] > 0) and byProf[p[2]] or nil
+	end
 	-- gear
 	local me = UnitName("player")
 	local gear, seen = {}, {}

@@ -1,5 +1,16 @@
 Pints Recipe Sources - Changelog
 
+v3.3.7
+- Vendor tooltips: hovering a vendor who sells recipes in limited supply (Qia in Everlook and the like) lists them -
+  how many it had when you last opened it, how long ago, and how long it took to restock once seen.
+- BiS shopping lists: one more list per profession this character has - "BiS Enchanting recipes (Rain)" - so a single
+  profession can be shopped on its own in Pint's Auctions.
+- For other add-ons: RecipeSourcesAPI.WhereItem(recipe item) - where a recipe comes from, by its item (Pint's Auctions
+  uses it in its shopping tooltips).
+- WoW Forever: Onyxia's Lair is open (9 December): recipes that drop there aren't hidden as raid-only any more.
+- Profession Book: a recipe's page shows the recipe item as a link - its icon and quality-coloured name, and whether it
+  binds when picked up, when equipped, or not at all. Hover it for the full tooltip, Shift-click to link it in chat.
+
 v3.3.6
 - Profession Book: a new Show filter, Endgame BiS - only recipes on an endgame BiS list (green and yellow tags).
 

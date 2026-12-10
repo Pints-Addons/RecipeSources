@@ -1324,6 +1324,17 @@ function RecipeSourcesAPI.Where(spellID)
 	end
 	return out, e.itemID
 end
+-- RecipeSourcesAPI.WhereItem(itemID): the same, by the recipe item (a pattern, formula, plans...) - nil if it isn't one
+local itemSpell
+function RecipeSourcesAPI.WhereItem(itemID)
+	if not (itemID and D and D.recipes) then return end
+	if not itemSpell then
+		itemSpell = {}
+		for sid, r in pairs(D.recipes) do if r[3] and r[3] > 0 then itemSpell[r[3]] = sid end end
+	end
+	local sid = itemSpell[itemID]
+	if sid then return RecipeSourcesAPI.Where(sid) end
+end
 local repTip
 function RecipeSourcesAPI.RepNeeded(itemID)
 	if not itemID or not GetItemInfo(itemID) then return end
@@ -1459,3 +1470,66 @@ function RecipeSourcesAPI.Stock(npcName, itemID)
 	return v and v[itemID]
 end
 function RecipeSourcesAPI.ClearBook() wipe(bookCache) end
+
+---------------------------------------------------------------- a vendor's limited recipes, in its tooltip
+-- Hovering a vendor who sells recipes in limited supply (Qia in Everlook - Runecloth Bag and the like) lists them
+-- under its name: the recipe, whether you know of it on this character, and how many it had when you last looked (and
+-- how long it takes to come back, once seen). From the recipe data and from vendors you've opened.
+local byNpc, byName
+local function VendorIndex()
+	if byNpc then return end
+	byNpc, byName = {}, {}
+	for _, r in pairs(D and D.recipes or {}) do
+		local item = r[3] and r[3] > 0 and r[3]
+		if item then
+			for _, row in ipairs(r[5] or {}) do
+				if row[1] == "v" and row[3] == 1 then byNpc[row[2]] = byNpc[row[2]] or {}; byNpc[row[2]][item] = true
+				elseif row[1] == "x" and row[2] == "vendor" and row[7] and type(row[3]) == "string" then
+					local n = row[3]:gsub(" %b()$", "")
+					byName[n] = byName[n] or {}; byName[n][item] = true
+				end
+			end
+		end
+	end
+end
+local function Secret(v) return type(issecretvalue) == "function" and issecretvalue(v) end
+local function VendorTip(tt)
+	if not (tt and tt.GetUnit) or DB and DB.vendorTips == false then return end
+	local ok, _, unit = pcall(tt.GetUnit, tt)
+	if not ok or not unit or Secret(unit) or UnitIsPlayer(unit) then return end
+	local guid, name = UnitGUID(unit), UnitName(unit)
+	if Secret(guid) or Secret(name) then return end
+	VendorIndex()
+	local npc = guid and tonumber((select(6, strsplit("-", guid))))
+	local items = {}
+	for id in pairs(npc and byNpc[npc] or {}) do items[id] = true end
+	for id in pairs(name and byName[name] or {}) do items[id] = true end
+	-- (vendors you've opened yourself: what they had in limited supply)
+	for id, who in pairs(DB and DB.seenVend or {}) do if who[name] and who[name].limited then items[id] = true end end
+	local list = {}
+	for id in pairs(items) do list[#list + 1] = id end
+	if #list == 0 then return end
+	local GII = (C_Item and C_Item.GetItemInfo) or GetItemInfo
+	table.sort(list, function(a, b) return (GII(a) or "") < (GII(b) or "") end)
+	tt:AddLine(" ")
+	tt:AddLine("Limited supply:", 1, 0.82, 0)
+	for i, id in ipairs(list) do
+		if i > 10 then tt:AddLine(("...and %d more"):format(#list - 10), 0.6, 0.6, 0.6); break end
+		local n, _, q = GII(id)
+		local col = q and ITEM_QUALITY_COLORS and ITEM_QUALITY_COLORS[q] and ITEM_QUALITY_COLORS[q].hex or "|cffffffff"
+		local st = DB and DB.stock and DB.stock[name] and DB.stock[name][id]
+		local right = ""
+		if st and st.n then
+			right = (st.n > 0 and ("|cff40ff40" .. st.n .. " left|r") or "|cffff5050sold out|r")
+			if st.t then right = right .. ("  |cff909090%s ago|r"):format(SecondsToTime and SecondsToTime(time() - st.t, true) or "") end
+			if st.rs then right = right .. ("  |cff909090restock ~%s|r"):format(SecondsToTime and SecondsToTime(st.rs, true) or "") end
+		end
+		tt:AddDoubleLine("  " .. col .. (n or ("item " .. id)) .. "|r", right)
+	end
+	tt:Show()
+end
+if TooltipDataProcessor and Enum and Enum.TooltipDataType and Enum.TooltipDataType.Unit then
+	TooltipDataProcessor.AddTooltipPostCall(Enum.TooltipDataType.Unit, function(tt) if tt == GameTooltip then pcall(VendorTip, tt) end end)
+else
+	GameTooltip:HookScript("OnTooltipSetUnit", function(tt) pcall(VendorTip, tt) end)
+end
