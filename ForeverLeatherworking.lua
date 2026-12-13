@@ -257,6 +257,8 @@ local ADD = {
 {1301538,175,276988,{277052,{{4234,15},{4236,3},{8343,1},{6260,4}}},0,105263,{{"x","vendor","Archmage Alvareaux","Alterac Mountains",nil,2,nil}}},
 {1301539,175,276989,{277053,{{4234,12},{4236,2},{8343,1},{6260,3}}},0,105263,{{"x","vendor","Archmage Alvareaux","Alterac Mountains",nil,2,nil}}},
 {1302604,30,277716,{277715,{{2318,8},{4231,1},{2320,3}}},0,157,{{"x","vendor","Flakk","Durotar",nil,1,nil},{"x","vendor","Saenorion","Darnassus",nil,2,nil},{"x","quest","Beasts of Thunder Ridge"}}},
+-- (Durotar Supply and Logistics / Azeroth Commerce Authority recipes, bought with Merchant's Favor - Wowhead WoW Forever, December 12, 2026)
+{1255058,210,252849,{252535,{{4304,10},{4236,3},{249428,4},{4291,2},{3182,3},{249427,2}}},0,0,{{"x","vendor","Pawani (60 Merchant's Favor, Friendly)","The Barrens",nil,1,nil},{"x","vendor","Daniel Stitchsong (60 Merchant's Favor, Friendly)","Redridge Mountains",nil,2,nil}}},
 }
 for _, r in ipairs(ADD) do
 	local id, lvl, item, make, train, price, src = r[1], r[2], r[3], r[4], r[5], r[6], r[7]

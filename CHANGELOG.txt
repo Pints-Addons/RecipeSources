@@ -1,5 +1,12 @@
 Pints Recipe Sources - Changelog
 
+v3.3.8
+- WoW Forever: the Enchanting recipes the Durotar Supply and Logistics and Azeroth Commerce Authority sell for Merchant's
+  Favor are in (40 - Enchant Off-Hand - Wisdom, the Mystic and Arcane weapon enchants and the rest): Beneris in the Barrens
+  and Alynsia in Redridge, with the price and the reputation each needs. So are the four Wristguard plans (Gor'mak /
+  Stondry Darkhammer) and Pattern: Skulker's Leather Shoulders (Pawani / Daniel Stitchsong). Every recipe those camps sell
+  is now listed as learnable.
+
 v3.3.7
 - Vendor tooltips: hovering a vendor who sells recipes in limited supply (Qia in Everlook and the like) lists them -
   how many it had when you last opened it, how long ago, and how long it took to restock once seen.

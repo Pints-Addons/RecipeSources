@@ -198,6 +198,11 @@ local ADD = {
 {1317962,110,285289,{285279,{{2841,18},{2842,2},{818,1}}},0,0,{{"x","vendor","Gor'mak (30 Merchant's Favor)","The Barrens",nil,1,nil},{"x","vendor","Stondry Darkhammer (30 Merchant's Favor)","Redridge Mountains",nil,2,nil}}},
 {1317963,195,285290,{285280,{{3860,10},{3577,2},{7910,1}}},0,0,{{"x","vendor","Gor'mak (60 Merchant's Favor)","The Barrens",nil,1,nil},{"x","vendor","Stondry Darkhammer (60 Merchant's Favor)","Redridge Mountains",nil,2,nil}}},
 {1317964,270,285291,{285281,{{11371,4},{12360,1},{12361,1}}},0,0,{{"x","vendor","Gor'mak (90 Merchant's Favor)","The Barrens",nil,1,nil},{"x","vendor","Stondry Darkhammer (90 Merchant's Favor)","Redridge Mountains",nil,2,nil}}},
+-- (Durotar Supply and Logistics / Azeroth Commerce Authority recipes, bought with Merchant's Favor - Wowhead WoW Forever, December 12, 2026)
+{1252330,225,251433,{250581,{{12359,10},{7966,2},{249432,6},{249410,4},{1529,6},{11139,1}}},0,0,{{"x","vendor","Gor'mak (90 Merchant's Favor, Honored)","The Barrens",nil,1,nil},{"x","vendor","Stondry Darkhammer (90 Merchant's Favor, Honored)","Redridge Mountains",nil,2,nil}}},
+{1252331,225,251434,{250582,{{12359,10},{7966,2},{249432,6},{249410,4},{8831,6},{11139,1}}},0,0,{{"x","vendor","Gor'mak (90 Merchant's Favor, Honored)","The Barrens",nil,1,nil},{"x","vendor","Stondry Darkhammer (90 Merchant's Favor, Honored)","Redridge Mountains",nil,2,nil}}},
+{1252332,225,251435,{250583,{{12359,10},{7966,2},{249432,6},{249410,4},{7971,3},{11139,1}}},0,0,{{"x","vendor","Gor'mak (90 Merchant's Favor, Honored)","The Barrens",nil,1,nil},{"x","vendor","Stondry Darkhammer (90 Merchant's Favor, Honored)","Redridge Mountains",nil,2,nil}}},
+{1252333,225,251436,{250584,{{12359,10},{7966,2},{249432,6},{249410,4},{13926,1},{11139,1}}},0,0,{{"x","vendor","Gor'mak (90 Merchant's Favor, Honored)","The Barrens",nil,1,nil},{"x","vendor","Stondry Darkhammer (90 Merchant's Favor, Honored)","Redridge Mountains",nil,2,nil}}},
 }
 for _, r in ipairs(ADD) do
 	local id, lvl, item, make, train, price, src = r[1], r[2], r[3], r[4], r[5], r[6], r[7]
